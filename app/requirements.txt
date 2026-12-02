@@ -1,0 +1,10 @@
+# Requirements for VoiceTrain App
+pyqt5
+pyaudio
+numpy
+matplotlib
+librosa
+pyqtgraph
+soundfile
+praat-parselmouth
+pyinstaller

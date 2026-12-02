@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+env/
+
+# Testing
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Build artifacts (PyInstaller / packaging)
+build/
+dist/
+
+# Personal runtime audio data, recordings, and local settings
+audio/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

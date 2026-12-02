@@ -1,0 +1,142 @@
+{
+  "schema_version": 1,
+  "title": "VoiceTrain independent-validation dataset definition",
+  "external_recordings": [],
+  "provenance": {
+    "external_reference_recordings": [],
+    "note": "No external speech corpus or manually reviewed human annotation is currently included."
+  },
+  "external_recording_schema": {
+    "required_fields": [
+      "recording_id",
+      "audio_path",
+      "source",
+      "license",
+      "recording_conditions",
+      "evaluation_split",
+      "kind",
+      "reference_annotations"
+    ],
+    "speaker_id": "Optional pseudonymous ID; required on every record if the corpus contains multiple speakers. Speaker IDs must not cross splits.",
+    "evaluation_split": ["development", "evaluation"],
+    "kind": ["pitch", "formant", "pitch_formant", "segmentation"],
+    "kind_guidance": "Use pitch_formant for one recording carrying both acoustic reference types; use segmentation for TextGrid-only boundary references.",
+    "reference_annotations": {
+      "annotation_method": "Document how labels were obtained and reviewed; do not identify Praat or another algorithm as infallible ground truth.",
+      "reviewers": ["Pseudonymous reviewer identifiers; never personal information."],
+      "segments": {
+        "pitch": [
+          {
+            "start_s": 0.0,
+            "end_s": 0.1,
+            "f0_hz": 125.0,
+            "voiced": true,
+            "annotation_quality": "reviewed",
+            "reviewer_id": "reviewer-01",
+            "annotation_confidence": 0.9
+          }
+        ],
+        "formant": [
+          {
+            "start_s": 0.2,
+            "end_s": 0.4,
+            "vowel": "/a/",
+            "formants_hz": [700.0, 1200.0, null],
+            "annotation_quality": "reviewed",
+            "reviewer_id": "reviewer-01",
+            "reviewer_notes": "F3 not identifiable with sufficient confidence."
+          }
+        ]
+      },
+      "annotation_sources": [
+        {
+          "format": "praat_textgrid",
+          "path": "annotations/recording.TextGrid",
+          "tier_roles": {
+            "speech": "speech",
+            "voicing": "voicing",
+            "vowel": "vowels",
+            "unknown": "uncertain"
+          }
+        },
+        {
+          "format": "csv",
+          "path": "annotations/recording-formants.csv",
+          "default_window_duration_s": 0.025
+        }
+      ],
+      "csv_columns": {
+        "pitch": "start_s,end_s,voiced,f0_hz OR timestamp_s,match_tolerance_s,voiced,f0_hz",
+        "formant": "start_s,end_s,vowel,f1_hz,f2_hz,f3_hz OR timestamp_s,vowel,f1_hz,f2_hz,f3_hz"
+      },
+      "missing_value_rule": "Blank CSV formants and explicit JSON nulls remain missing; pitch F0 must be null for unvoiced references."
+    }
+  },
+  "generation": {
+    "sample_rate_hz": 16000,
+    "duration_s": 0.8,
+    "random_seed": 18473,
+    "splits": {
+      "development": "Pitch fundamental <= 125 Hz; formant fundamental == 100 Hz. Development examples may be used for exploratory threshold selection only.",
+      "evaluation": "Pitch fundamental >= 220 Hz; formant fundamental >= 220 Hz. No evaluation example is used for threshold selection."
+    },
+    "pitch": {
+      "fundamentals_hz": [80, 125, 220, 440],
+      "snr_db": [20, 0, -10],
+      "unvoiced_noise_snr_dbfs": [-35, -20, -10],
+      "vowels": [],
+      "reference": "Exact oscillator fundamental and generated voiced/unvoiced state."
+    },
+    "stage41_pitch": {
+      "development_fundamentals_hz": [100, 180, 330],
+      "evaluation_fundamentals_hz": [160, 280, 550],
+      "snr_db": [20, 0, -10],
+      "spectral_tilts": {
+        "steep": 1.5,
+        "inverse": 1.0,
+        "shallow": 0.5,
+        "weak_fundamental": 1.0
+      },
+      "durations_s": [0.35, 0.65, 0.9],
+      "leading_silence_s": [0.0, 0.08],
+      "transition_cases": [
+        {
+          "split": "development",
+          "start_f0_hz": 140,
+          "end_f0_hz": 220,
+          "transition": "gradual",
+          "duration_s": 0.9
+        },
+        {
+          "split": "evaluation",
+          "start_f0_hz": 220,
+          "end_f0_hz": 440,
+          "transition": "abrupt",
+          "duration_s": 0.9
+        }
+      ],
+      "reference": "Known synthetic oscillator trajectory; harmonic envelopes, durations, and noise are controlled independently."
+    },
+    "formants": {
+      "vowels": {
+        "/a/": [[700, 80], [1200, 100], [2600, 150]],
+        "/i/": [[300, 70], [2300, 100], [3000, 150]],
+        "/u/": [[350, 70], [900, 90], [2200, 140]]
+      },
+      "fundamentals_hz": [100, 220, 350],
+      "snr_db": [20, 0, -10],
+      "device_responses": ["flat", "lowpass_4khz"],
+      "stage41_fundamentals_hz": [160, 300, 440],
+      "stage41_snr_db": [10, 0],
+      "stage41_bandwidth_scales": [0.7, 1.3],
+      "reference": "Exact poles and bandwidths used by the synthetic all-pole source-filter generator; these are not human vocal-tract annotations."
+    },
+    "source": "Procedurally generated by validation/run_evaluation.py using SciPy signal processing.",
+    "license": "Original synthetic signals; no third-party recordings or source material."
+  },
+  "limitations": [
+    "Synthetic signals do not represent speakers, natural articulation, rooms, or physical recording devices.",
+    "Praat Burg and YIN are evaluated against generator parameters, not treated as reference algorithms.",
+    "Synthetic calibration cannot establish thresholds or probabilities for natural speech."
+  ]
+}

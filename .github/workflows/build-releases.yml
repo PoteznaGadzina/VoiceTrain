@@ -1,0 +1,55 @@
+name: Build VoiceTrain Releases
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install Python dependencies
+        run: python -m pip install --upgrade pip && pip install -r app/requirements.txt pytest
+      - name: Run tests
+        run: python -m pytest tests -q
+      - name: Build Windows VoiceTrain.exe
+        shell: pwsh
+        run: ./scripts/build_windows.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VoiceTrain-Windows
+          path: dist/VoiceTrain.exe
+
+  build-chromebook-and-linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install system audio and Qt libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y portaudio19-dev libsndfile1-dev libgl1 libxkbcommon-x11-0 libxcb-xinerama0 pulseaudio-utils
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install Python dependencies
+        run: python -m pip install --upgrade pip && pip install -r app/requirements.txt pytest
+      - name: Run tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m pytest tests -q
+      - name: Build Linux ELF binary and Chromebook .deb/.tar.gz
+        run: |
+          chmod +x scripts/build_linux.sh
+          ./scripts/build_linux.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VoiceTrain-Chromebook
+          path: |
+            dist/voicetrain_1.0.0_all.deb
+            dist/VoiceTrain-Chromebook.tar.gz
+            dist/VoiceTrain

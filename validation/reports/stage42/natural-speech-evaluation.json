@@ -1,0 +1,119 @@
+{
+  "status": "not_evaluated_no_external_references",
+  "dataset": {
+    "recording_count": 0,
+    "recording_count_by_split": {
+      "development": 0,
+      "evaluation": 0
+    },
+    "speaker_count": 0,
+    "speaker_ids": [],
+    "recording_count_by_speaker": {},
+    "speaker_disjoint_splits": true,
+    "recording_count_by_kind": {
+      "pitch": 0,
+      "formant": 0,
+      "pitch_formant": 0,
+      "segmentation": 0
+    },
+    "recording_conditions": {}
+  },
+  "pitch": {
+    "status": "not_evaluated_no_pitch_reference_recordings",
+    "reference_voiced_frame_count": 0,
+    "coverage": null
+  },
+  "pitch_reliability_calibration": {
+    "status": "not_evaluated_no_pitch_reference_recordings"
+  },
+  "formants": {
+    "status": "not_evaluated_no_formant_reference_recordings",
+    "f1": {
+      "reference_count": 0,
+      "coverage": null
+    },
+    "f2": {
+      "reference_count": 0,
+      "coverage": null
+    },
+    "f3": {
+      "reference_count": 0,
+      "coverage": null
+    }
+  },
+  "formant_reliability_calibration": {
+    "f1": {
+      "status": "not_evaluated_no_formant_reference_recordings"
+    },
+    "f2": {
+      "status": "not_evaluated_no_formant_reference_recordings"
+    },
+    "f3": {
+      "status": "not_evaluated_no_formant_reference_recordings"
+    }
+  },
+  "vowel_classification": {
+    "status": "not_evaluated_no_reviewed_vowel_references",
+    "reference_count": 0,
+    "classification_coverage": null
+  },
+  "reviewer_disagreement": {
+    "status": "not_available",
+    "pitch_f0_pairwise_absolute_difference_hz": {
+      "count": 0,
+      "median_absolute_error": null,
+      "mean_absolute_error": null,
+      "rmse": null,
+      "p90_absolute_error": null,
+      "p95_absolute_error": null
+    },
+    "pitch_voicing_disagreement_count": 0,
+    "unresolved_pitch_reference_count": 0,
+    "formant_pairwise_absolute_difference_hz": {
+      "f1": {
+        "count": 0,
+        "median_absolute_error": null,
+        "mean_absolute_error": null,
+        "rmse": null,
+        "p90_absolute_error": null,
+        "p95_absolute_error": null
+      },
+      "f2": {
+        "count": 0,
+        "median_absolute_error": null,
+        "mean_absolute_error": null,
+        "rmse": null,
+        "p90_absolute_error": null,
+        "p95_absolute_error": null
+      },
+      "f3": {
+        "count": 0,
+        "median_absolute_error": null,
+        "mean_absolute_error": null,
+        "rmse": null,
+        "p90_absolute_error": null,
+        "p95_absolute_error": null
+      }
+    },
+    "interpretation": "Reviewer disagreement is reported separately from estimator error; unresolved pitch references are excluded from pitch accuracy."
+  },
+  "speech_boundary_evaluation": {
+    "status": "not_evaluated_no_reference_boundaries",
+    "matching_rule": "Intervals are matched one-to-one by maximum positive temporal overlap; boundary errors are conditional on a match.",
+    "by_role": {},
+    "by_recording": {}
+  },
+  "resonance_consistency": {
+    "status": "not_evaluated_without_reviewed_natural_vowel_boundaries",
+    "usable_frame_coverage": null,
+    "limitations": "Synthetic or isolated-vowel results do not establish consistency during natural connected speech."
+  },
+  "alignment": {
+    "status": "not_evaluated_without_reviewed_alignment_pairs",
+    "speech_and_vowel_segmentation_annotations_imported": 0,
+    "manual_boundary_error": null,
+    "automatic_dtw_boundary_error": null,
+    "normalized_dtw_cost_is_probability": false
+  },
+  "calibration_status": "insufficient: no external reference recordings"
+}

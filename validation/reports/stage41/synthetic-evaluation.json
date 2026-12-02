@@ -1,0 +1,1497 @@
+{
+  "dataset": {
+    "recording_count_by_origin_and_split": {
+      "synthetic": {
+        "development": 73,
+        "evaluation": 106
+      }
+    },
+    "external_reference_recording_count": 0
+  },
+  "methodology": {
+    "reference_source": "Known synthetic generator parameters only.",
+    "pitch_tolerance_hz": 5.0,
+    "formant_tolerances_hz": {
+      "f1": 150.0,
+      "f2": 400.0,
+      "f3": 400.0
+    },
+    "formant_analysis_ceiling_hz": 5500.0,
+    "formant_analysis_parameters": {
+      "estimator": "Praat Burg",
+      "maximum_formants": 5,
+      "window_length_ms": 25,
+      "time_step_ms": 20,
+      "pre_emphasis_hz": 50,
+      "ceiling_selection": "5500 Hz application default; the 5000 Hz development candidate was not adopted because it regressed the independent /i/ unit fixture."
+    },
+    "pitch_harmonic_check": {
+      "harmonic_score_min_db": 8.0,
+      "candidate_margin_min_db": 4.0,
+      "minimum_harmonics": 4,
+      "interpretation": "Conservative uncalibrated candidate-support heuristic. Ambiguous frames remain missing; neither score nor margin is a probability."
+    },
+    "default_heuristic_threshold": 0.35,
+    "real_speech_reference_evaluation": "not performed; no independently annotated reference corpus is included",
+    "calibration_interpretation": "Exploratory score thresholds are not probabilities; evaluate by data source and never mix development/evaluation recording IDs."
+  },
+  "pitch": {
+    "metrics": {
+      "count": 1253,
+      "median_absolute_error": 0.11473727656388633,
+      "mean_absolute_error": 0.24249104079536526,
+      "rmse": 0.39535239293862734,
+      "p90_absolute_error": 0.7544544467857236,
+      "p95_absolute_error": 0.9048141344036594,
+      "raw_yin_before_harmonic_check": {
+        "count": 3062,
+        "median_absolute_error": 0.7565846122756739,
+        "mean_absolute_error": 70.53613100620068,
+        "rmse": 139.5418107849033,
+        "p90_absolute_error": 247.511019190617,
+        "p95_absolute_error": 352.05156629793163
+      },
+      "raw_yin_octave_error_frequency": 0.17668190725016328,
+      "reference_voiced_frame_count": 3062,
+      "detection_failure_rate": 0.5907903331156107,
+      "octave_error_frequency": 0.0,
+      "accepted_frame_error": {
+        "count": 1250,
+        "median_absolute_error": 0.11420575815009215,
+        "mean_absolute_error": 0.24211533084918047,
+        "rmse": 0.395263050839444,
+        "p90_absolute_error": 0.7546153403624091,
+        "p95_absolute_error": 0.904833677978661
+      },
+      "voicing_precision": 1.0,
+      "voicing_recall": 0.4082299150881777,
+      "unvoiced_false_positive_rate": 0.0,
+      "failure_rate_by_f0_range": {
+        "high": 0.6497354497354497,
+        "low": 0.4883720930232558,
+        "transition": 0.5306122448979592,
+        "typical": 0.5912786400591279,
+        "very_high": 0.527001862197393
+      },
+      "error_by_f0_range": {
+        "high": {
+          "count": 332,
+          "median_absolute_error": 0.1638768026257651,
+          "mean_absolute_error": 0.1498921712970068,
+          "rmse": 0.1734071594390958,
+          "p90_absolute_error": 0.23332878742831442,
+          "p95_absolute_error": 0.27718094556541356
+        },
+        "low": {
+          "count": 66,
+          "median_absolute_error": 0.02360688368155195,
+          "mean_absolute_error": 0.08522059137762458,
+          "rmse": 0.18928382714435713,
+          "p90_absolute_error": 0.2735590469684155,
+          "p95_absolute_error": 0.5048878457538812
+        },
+        "transition": {
+          "count": 46,
+          "median_absolute_error": 0.11958729074129337,
+          "mean_absolute_error": 0.1345925137618377,
+          "rmse": 0.15956882715107587,
+          "p90_absolute_error": 0.2752472018964056,
+          "p95_absolute_error": 0.3084393232149836
+        },
+        "typical": {
+          "count": 553,
+          "median_absolute_error": 0.015409904299133359,
+          "mean_absolute_error": 0.09238228979167036,
+          "rmse": 0.242210838931329,
+          "p90_absolute_error": 0.1833938761506545,
+          "p95_absolute_error": 0.4545132115129302
+        },
+        "very_high": {
+          "count": 256,
+          "median_absolute_error": 0.7428841010885776,
+          "mean_absolute_error": 0.7467728606532225,
+          "rmse": 0.7651765716642328,
+          "p90_absolute_error": 0.9265278290728247,
+          "p95_absolute_error": 0.9907693926897423
+        }
+      },
+      "error_by_reference_f0_hz": {
+        "80.0": {
+          "count": 66,
+          "median_absolute_error": 0.02360688368155195,
+          "mean_absolute_error": 0.08522059137762458,
+          "rmse": 0.18928382714435713,
+          "p90_absolute_error": 0.2735590469684155,
+          "p95_absolute_error": 0.5048878457538812
+        },
+        "100.0": {
+          "count": 171,
+          "median_absolute_error": 0.014478066533783363,
+          "mean_absolute_error": 0.1351600271893337,
+          "rmse": 0.35060445981627886,
+          "p90_absolute_error": 0.4026362502854539,
+          "p95_absolute_error": 0.7967279452267846
+        },
+        "125.0": {
+          "count": 69,
+          "median_absolute_error": 0.01305622361886094,
+          "mean_absolute_error": 0.1916611619456123,
+          "rmse": 0.3683813022068307,
+          "p90_absolute_error": 0.7888222232179488,
+          "p95_absolute_error": 0.8717335236213727
+        },
+        "160.0": {
+          "count": 143,
+          "median_absolute_error": 0.015625907482643697,
+          "mean_absolute_error": 0.03831758447269739,
+          "rmse": 0.06405211396889106,
+          "p90_absolute_error": 0.11112549429236648,
+          "p95_absolute_error": 0.13172079497693404
+        },
+        "180.0": {
+          "count": 170,
+          "median_absolute_error": 0.0161937597349322,
+          "mean_absolute_error": 0.05453533442102746,
+          "rmse": 0.09305657229030703,
+          "p90_absolute_error": 0.1433311931385731,
+          "p95_absolute_error": 0.182821602521345
+        },
+        "220.0": {
+          "count": 46,
+          "median_absolute_error": 0.010069840751867787,
+          "mean_absolute_error": 0.037309847907995734,
+          "rmse": 0.11635591271490389,
+          "p90_absolute_error": 0.021735686730465886,
+          "p95_absolute_error": 0.21170430957182163
+        },
+        "280.0": {
+          "count": 163,
+          "median_absolute_error": 0.18129754061777703,
+          "mean_absolute_error": 0.20210548191850428,
+          "rmse": 0.20892724734145673,
+          "p90_absolute_error": 0.2558068783754493,
+          "p95_absolute_error": 0.2885953369519939
+        },
+        "330.0": {
+          "count": 123,
+          "median_absolute_error": 0.11708791631849635,
+          "mean_absolute_error": 0.12280288060262,
+          "rmse": 0.13511293671242178,
+          "p90_absolute_error": 0.1743618909851875,
+          "p95_absolute_error": 0.19477431989770932
+        },
+        "440.0": {
+          "count": 46,
+          "median_absolute_error": 0.7607950384564219,
+          "mean_absolute_error": 0.724947459839059,
+          "rmse": 0.7411669358737628,
+          "p90_absolute_error": 0.7980171370002154,
+          "p95_absolute_error": 0.8041225500219156
+        },
+        "550.0": {
+          "count": 210,
+          "median_absolute_error": 0.737857380615992,
+          "mean_absolute_error": 0.751553662736325,
+          "rmse": 0.770335919109026,
+          "p90_absolute_error": 0.9286369249799691,
+          "p95_absolute_error": 1.0314553997027016
+        }
+      },
+      "measurement_coverage_by_reference_f0_hz": {
+        "80.0": 0.5116279069767442,
+        "100.0": 0.41911764705882354,
+        "125.0": 0.5348837209302325,
+        "160.0": 0.35049019607843135,
+        "180.0": 0.4166666666666667,
+        "220.0": 0.35658914728682173,
+        "280.0": 0.39950980392156865,
+        "330.0": 0.3014705882352941,
+        "440.0": 0.35658914728682173,
+        "550.0": 0.5147058823529411
+      },
+      "error_by_data_origin": {
+        "synthetic": {
+          "count": 1253,
+          "median_absolute_error": 0.11473727656388633,
+          "mean_absolute_error": 0.24249104079536526,
+          "rmse": 0.39535239293862734,
+          "p90_absolute_error": 0.7544544467857236,
+          "p95_absolute_error": 0.9048141344036594
+        }
+      },
+      "error_by_recording_condition": {
+        "synthetic_flat": {
+          "count": 1253,
+          "median_absolute_error": 0.11473727656388633,
+          "mean_absolute_error": 0.24249104079536526,
+          "rmse": 0.39535239293862734,
+          "p90_absolute_error": 0.7544544467857236,
+          "p95_absolute_error": 0.9048141344036594
+        }
+      },
+      "failure_rate_by_noise_condition": {
+        "-10": 1.0,
+        "0": 0.7257085020242915,
+        "10.0": 0.5306122448979592,
+        "20": 0.05566801619433198
+      },
+      "failure_rate_by_snr_db": {
+        "-10": 1.0,
+        "0": 0.7257085020242915,
+        "10.0": 0.5306122448979592,
+        "20": 0.05566801619433198
+      },
+      "detection_failure_rate_by_snr_db": {
+        "-10": 0.9969635627530364,
+        "0": 0.7257085020242915,
+        "10.0": 0.5306122448979592,
+        "20": 0.05566801619433198
+      },
+      "error_by_noise_condition": {
+        "-10": {
+          "count": 3,
+          "median_absolute_error": 0.47186019105606647,
+          "mean_absolute_error": 0.3990368517056974,
+          "rmse": 0.43096968108719497,
+          "p90_absolute_error": 0.5357954276395048,
+          "p95_absolute_error": 0.5437873322124347
+        },
+        "0": {
+          "count": 271,
+          "median_absolute_error": 0.22186605536967363,
+          "mean_absolute_error": 0.3652664698776812,
+          "rmse": 0.5258449194867431,
+          "p90_absolute_error": 0.924074655942718,
+          "p95_absolute_error": 1.0410447997774668
+        },
+        "10.0": {
+          "count": 46,
+          "median_absolute_error": 0.11958729074129337,
+          "mean_absolute_error": 0.1345925137618377,
+          "rmse": 0.15956882715107587,
+          "p90_absolute_error": 0.2752472018964056,
+          "p95_absolute_error": 0.3084393232149836
+        },
+        "20": {
+          "count": 933,
+          "median_absolute_error": 0.08809415876311277,
+          "mean_absolute_error": 0.2116459749105889,
+          "rmse": 0.3574124694518488,
+          "p90_absolute_error": 0.7418877029395616,
+          "p95_absolute_error": 0.7932012403647605
+        }
+      }
+    },
+    "calibration": {
+      "tolerance_hz": 5.0,
+      "score_semantics": "Uncalibrated heuristic quality score; not a probability.",
+      "default_threshold": 0.35,
+      "development_recording_count": 25,
+      "evaluation_recording_count": 27,
+      "exploratory_development_threshold": 0.0,
+      "heldout_evaluation_at_exploratory_threshold": {
+        "threshold": 0.0,
+        "tolerance_hz": 5.0,
+        "accepted_count": 654,
+        "false_accept_count": 0,
+        "unnecessary_rejection_count": 0,
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "heldout_evaluation_at_default_threshold": {
+        "threshold": 0.35,
+        "tolerance_hz": 5.0,
+        "accepted_count": 652,
+        "false_accept_count": 0,
+        "unnecessary_rejection_count": 2,
+        "precision": 1.0,
+        "recall": 0.9969418960244648
+      },
+      "score_distribution_by_error": {
+        "within_tolerance": {
+          "count": 1253,
+          "median_score": 0.9863165010977912,
+          "p10_score": 0.5025315583021572,
+          "p90_score": 0.9902329475420361
+        },
+        "outside_tolerance": {
+          "count": 0,
+          "median_score": null,
+          "p10_score": null,
+          "p90_score": null
+        }
+      },
+      "score_bins": [
+        {
+          "score_midpoint": 0.1,
+          "count": 3,
+          "within_tolerance_fraction": 1.0
+        },
+        {
+          "score_midpoint": 0.30000000000000004,
+          "count": 1,
+          "within_tolerance_fraction": 1.0
+        },
+        {
+          "score_midpoint": 0.5,
+          "count": 271,
+          "within_tolerance_fraction": 1.0
+        },
+        {
+          "score_midpoint": 0.7000000000000001,
+          "count": 1,
+          "within_tolerance_fraction": 1.0
+        },
+        {
+          "score_midpoint": 0.9,
+          "count": 977,
+          "within_tolerance_fraction": 1.0
+        }
+      ],
+      "score_bins_by_data_origin": {
+        "synthetic": [
+          {
+            "score_midpoint": 0.1,
+            "count": 3,
+            "within_tolerance_fraction": 1.0
+          },
+          {
+            "score_midpoint": 0.30000000000000004,
+            "count": 1,
+            "within_tolerance_fraction": 1.0
+          },
+          {
+            "score_midpoint": 0.5,
+            "count": 271,
+            "within_tolerance_fraction": 1.0
+          },
+          {
+            "score_midpoint": 0.7000000000000001,
+            "count": 1,
+            "within_tolerance_fraction": 1.0
+          },
+          {
+            "score_midpoint": 0.9,
+            "count": 977,
+            "within_tolerance_fraction": 1.0
+          }
+        ]
+      },
+      "heldout_evaluation_by_data_origin": {
+        "synthetic": {
+          "development_recording_count": 25,
+          "evaluation_recording_count": 27,
+          "exploratory_development_threshold": 0.0,
+          "heldout_evaluation_at_exploratory_threshold": {
+            "threshold": 0.0,
+            "tolerance_hz": 5.0,
+            "accepted_count": 654,
+            "false_accept_count": 0,
+            "unnecessary_rejection_count": 0,
+            "precision": 1.0,
+            "recall": 1.0
+          }
+        }
+      },
+      "calibration_status": "insufficient: synthetic-only, no speaker or physical-device references"
+    }
+  },
+  "formants": {
+    "metrics": {
+      "f1": {
+        "count": 87,
+        "median_absolute_error": 328.02550919518717,
+        "mean_absolute_error": 359.3306743021383,
+        "rmse": 432.23975297175457,
+        "p90_absolute_error": 699.762923521644,
+        "p95_absolute_error": 748.9318171729046,
+        "error_by_split": {
+          "development": {
+            "count": 29,
+            "median_absolute_error": 308.5783681229874,
+            "mean_absolute_error": 346.83743262441584,
+            "rmse": 421.436064084188,
+            "p90_absolute_error": 680.8771700565435,
+            "p95_absolute_error": 781.7400969150463
+          },
+          "evaluation": {
+            "count": 58,
+            "median_absolute_error": 359.2773595935935,
+            "mean_absolute_error": 365.5772951409994,
+            "rmse": 437.54157290278056,
+            "p90_absolute_error": 698.6102807647055,
+            "p95_absolute_error": 746.0762258515362
+          }
+        },
+        "reference_count": 90,
+        "detection_failure_rate": 0.033333333333333326,
+        "invalid_frame_rejection_rate": 0.03333333333333333,
+        "heuristic_rejection_rate": 0.5222222222222223,
+        "accepted_measurement_count": 43,
+        "error_by_vowel": {
+          "/a/": {
+            "count": 30,
+            "median_absolute_error": 215.75976848418935,
+            "mean_absolute_error": 200.57632663491594,
+            "rmse": 232.420393885036,
+            "p90_absolute_error": 329.6993308136169,
+            "p95_absolute_error": 369.93474191636756
+          },
+          "/i/": {
+            "count": 28,
+            "median_absolute_error": 513.3566742270265,
+            "mean_absolute_error": 425.203845258129,
+            "rmse": 522.9728405381231,
+            "p90_absolute_error": 770.3542143480639,
+            "p95_absolute_error": 822.1414828280963
+          },
+          "/u/": {
+            "count": 29,
+            "median_absolute_error": 490.29179097961253,
+            "mean_absolute_error": 459.95762751761833,
+            "rmse": 490.4509182489403,
+            "p90_absolute_error": 639.1226621440101,
+            "p95_absolute_error": 682.8616636764299
+          }
+        },
+        "error_by_f0_range": {
+          "high": {
+            "count": 41,
+            "median_absolute_error": 294.9014772045347,
+            "mean_absolute_error": 346.01643056204125,
+            "rmse": 411.6666577019581,
+            "p90_absolute_error": 612.7259520805674,
+            "p95_absolute_error": 694.7555845987324
+          },
+          "low": {
+            "count": 18,
+            "median_absolute_error": 342.017146113796,
+            "mean_absolute_error": 396.3084952574811,
+            "rmse": 480.3771198956087,
+            "p90_absolute_error": 755.5161054996064,
+            "p95_absolute_error": 817.9598951159452
+          },
+          "typical": {
+            "count": 28,
+            "median_absolute_error": 321.77259183818404,
+            "mean_absolute_error": 355.05507487884523,
+            "rmse": 428.96672535462267,
+            "p90_absolute_error": 743.8211906756508,
+            "p95_absolute_error": 751.9596515126569
+          }
+        },
+        "error_by_data_origin": {
+          "synthetic": {
+            "count": 87,
+            "median_absolute_error": 328.02550919518717,
+            "mean_absolute_error": 359.3306743021383,
+            "rmse": 432.23975297175457,
+            "p90_absolute_error": 699.762923521644,
+            "p95_absolute_error": 748.9318171729046
+          }
+        },
+        "error_by_signal_quality": {
+          "-10": {
+            "count": 17,
+            "median_absolute_error": 651.2469682614721,
+            "mean_absolute_error": 568.8231091403062,
+            "rmse": 605.5063841546765,
+            "p90_absolute_error": 781.6782289143055,
+            "p95_absolute_error": 833.4967555080468
+          },
+          "0": {
+            "count": 34,
+            "median_absolute_error": 455.7919402150056,
+            "mean_absolute_error": 431.94485645919946,
+            "rmse": 472.3213600543175,
+            "p90_absolute_error": 703.1018214239115,
+            "p95_absolute_error": 736.711168508395
+          },
+          "10.0": {
+            "count": 18,
+            "median_absolute_error": 215.75976848418935,
+            "mean_absolute_error": 254.24285969845693,
+            "rmse": 303.81626440452914,
+            "p90_absolute_error": 518.9257369119308,
+            "p95_absolute_error": 529.1960253389692
+          },
+          "20": {
+            "count": 18,
+            "median_absolute_error": 64.24341625461241,
+            "mean_absolute_error": 129.40440081754508,
+            "rmse": 207.5006535629601,
+            "p90_absolute_error": 481.8927580450287,
+            "p95_absolute_error": 490.5904142651258
+          }
+        },
+        "error_by_recording_condition": {
+          "simulated_flat": {
+            "count": 62,
+            "median_absolute_error": 342.017146113796,
+            "mean_absolute_error": 361.35779614656633,
+            "rmse": 426.13287231677833,
+            "p90_absolute_error": 692.1573695438229,
+            "p95_absolute_error": 728.1614473831216
+          },
+          "simulated_lowpass_4khz": {
+            "count": 25,
+            "median_absolute_error": 308.5783681229874,
+            "mean_absolute_error": 354.3034121279568,
+            "rmse": 447.02495726281325,
+            "p90_absolute_error": 748.036143763047,
+            "p95_absolute_error": 803.9145987830613
+          }
+        },
+        "accuracy_tolerance_hz": 150.0,
+        "analysis_ceiling_hz": 5500.0,
+        "default_threshold_false_accept_count": 28,
+        "default_threshold_unnecessary_rejection_count": 7,
+        "score_vs_error_bins": [
+          {
+            "score_midpoint": 0.1,
+            "count": 44,
+            "within_tolerance_fraction": 0.1590909090909091
+          },
+          {
+            "score_midpoint": 0.5,
+            "count": 17,
+            "within_tolerance_fraction": 0.11764705882352941
+          },
+          {
+            "score_midpoint": 0.9,
+            "count": 26,
+            "within_tolerance_fraction": 0.5
+          }
+        ],
+        "score_vs_error_bins_by_data_origin": {
+          "synthetic": [
+            {
+              "score_midpoint": 0.1,
+              "count": 44,
+              "within_tolerance_fraction": 0.1590909090909091
+            },
+            {
+              "score_midpoint": 0.5,
+              "count": 17,
+              "within_tolerance_fraction": 0.11764705882352941
+            },
+            {
+              "score_midpoint": 0.9,
+              "count": 26,
+              "within_tolerance_fraction": 0.5
+            }
+          ]
+        },
+        "score_distribution_by_error": {
+          "within_tolerance": {
+            "count": 22,
+            "median_score": 0.9889000054331234,
+            "p10_score": 0.0,
+            "p90_score": 0.990450541515152
+          },
+          "outside_tolerance": {
+            "count": 65,
+            "median_score": 0.0,
+            "p10_score": 0.0,
+            "p90_score": 0.9101452382754701
+          }
+        },
+        "exploratory_development_threshold": 0.92,
+        "heldout_evaluation_at_exploratory_threshold": {
+          "threshold": 0.92,
+          "tolerance_hz": 150.0,
+          "accepted_count": 10,
+          "false_accept_count": 2,
+          "unnecessary_rejection_count": 7,
+          "precision": 0.8,
+          "recall": 0.5333333333333333
+        },
+        "heldout_evaluation_at_default_threshold": {
+          "threshold": 0.35,
+          "tolerance_hz": 150.0,
+          "accepted_count": 32,
+          "false_accept_count": 21,
+          "unnecessary_rejection_count": 4,
+          "precision": 0.34375,
+          "recall": 0.7333333333333333
+        },
+        "heldout_evaluation_by_data_origin": {
+          "synthetic": {
+            "development_recording_count": 29,
+            "evaluation_recording_count": 58,
+            "exploratory_development_threshold": 0.92,
+            "heldout_evaluation_at_exploratory_threshold": {
+              "threshold": 0.92,
+              "tolerance_hz": 150.0,
+              "accepted_count": 10,
+              "false_accept_count": 2,
+              "unnecessary_rejection_count": 7,
+              "precision": 0.8,
+              "recall": 0.5333333333333333
+            }
+          }
+        },
+        "calibration_status": "insufficient: synthetic-only; threshold is not recommended for natural speech"
+      },
+      "f2": {
+        "count": 90,
+        "median_absolute_error": 533.7538246184586,
+        "mean_absolute_error": 605.3335755701087,
+        "rmse": 808.0691270430411,
+        "p90_absolute_error": 1395.533749318897,
+        "p95_absolute_error": 1498.5696864056524,
+        "error_by_split": {
+          "development": {
+            "count": 30,
+            "median_absolute_error": 458.3222929517482,
+            "mean_absolute_error": 567.0168634833074,
+            "rmse": 779.2115890360225,
+            "p90_absolute_error": 1336.4877222890118,
+            "p95_absolute_error": 1451.50219936558
+          },
+          "evaluation": {
+            "count": 60,
+            "median_absolute_error": 533.7538246184586,
+            "mean_absolute_error": 624.4919316135095,
+            "rmse": 822.1181307306952,
+            "p90_absolute_error": 1431.813538089677,
+            "p95_absolute_error": 1487.261627637817
+          }
+        },
+        "reference_count": 90,
+        "detection_failure_rate": 0.0,
+        "invalid_frame_rejection_rate": 0.0,
+        "heuristic_rejection_rate": 0.7333333333333333,
+        "accepted_measurement_count": 24,
+        "error_by_vowel": {
+          "/a/": {
+            "count": 30,
+            "median_absolute_error": 711.7473762659974,
+            "mean_absolute_error": 542.5663132957634,
+            "rmse": 663.9531881793484,
+            "p90_absolute_error": 973.5252289411783,
+            "p95_absolute_error": 999.9537273795074
+          },
+          "/i/": {
+            "count": 30,
+            "median_absolute_error": 75.5500476174866,
+            "mean_absolute_error": 101.6775223731882,
+            "rmse": 135.6794461759934,
+            "p90_absolute_error": 242.98114114849855,
+            "p95_absolute_error": 262.8646475303095
+          },
+          "/u/": {
+            "count": 30,
+            "median_absolute_error": 1219.7880746308183,
+            "mean_absolute_error": 1171.7568910413747,
+            "rmse": 1224.6160190166395,
+            "p90_absolute_error": 1534.0947053824339,
+            "p95_absolute_error": 1574.074556619513
+          }
+        },
+        "error_by_f0_range": {
+          "high": {
+            "count": 42,
+            "median_absolute_error": 463.309884876689,
+            "mean_absolute_error": 609.2190003097633,
+            "rmse": 804.5592067783439,
+            "p90_absolute_error": 1430.7163534157748,
+            "p95_absolute_error": 1526.1302981290266
+          },
+          "low": {
+            "count": 18,
+            "median_absolute_error": 434.9732623354387,
+            "mean_absolute_error": 569.9457304437747,
+            "rmse": 792.0005202131798,
+            "p90_absolute_error": 1265.8540859736422,
+            "p95_absolute_error": 1519.3741542937757
+          },
+          "typical": {
+            "count": 30,
+            "median_absolute_error": 656.8535611121848,
+            "mean_absolute_error": 621.1266880103929,
+            "rmse": 822.3907366532179,
+            "p90_absolute_error": 1336.4877222890118,
+            "p95_absolute_error": 1408.493449447098
+          }
+        },
+        "error_by_data_origin": {
+          "synthetic": {
+            "count": 90,
+            "median_absolute_error": 533.7538246184586,
+            "mean_absolute_error": 605.3335755701087,
+            "rmse": 808.0691270430411,
+            "p90_absolute_error": 1395.533749318897,
+            "p95_absolute_error": 1498.5696864056524
+          }
+        },
+        "error_by_signal_quality": {
+          "-10": {
+            "count": 18,
+            "median_absolute_error": 863.9609560183487,
+            "mean_absolute_error": 716.4333886660658,
+            "rmse": 826.9156748476522,
+            "p90_absolute_error": 1190.912694278913,
+            "p95_absolute_error": 1263.7916602305359
+          },
+          "0": {
+            "count": 36,
+            "median_absolute_error": 795.7481449266756,
+            "mean_absolute_error": 701.9816773764312,
+            "rmse": 849.0688586826119,
+            "p90_absolute_error": 1288.641953693662,
+            "p95_absolute_error": 1402.424380264436
+          },
+          "10.0": {
+            "count": 18,
+            "median_absolute_error": 206.02213630080553,
+            "mean_absolute_error": 573.5326609180559,
+            "rmse": 865.8816304091403,
+            "p90_absolute_error": 1542.8689314911892,
+            "p95_absolute_error": 1579.8368039019135
+          },
+          "20": {
+            "count": 18,
+            "median_absolute_error": 45.45793629822424,
+            "mean_absolute_error": 332.73847351355954,
+            "rmse": 624.1011021001226,
+            "p90_absolute_error": 1447.5245656665188,
+            "p95_absolute_error": 1488.720917744251
+          }
+        },
+        "error_by_recording_condition": {
+          "simulated_flat": {
+            "count": 63,
+            "median_absolute_error": 626.7178741990049,
+            "mean_absolute_error": 623.251483044402,
+            "rmse": 825.2258792560245,
+            "p90_absolute_error": 1389.3209244737689,
+            "p95_absolute_error": 1507.1873589843788
+          },
+          "simulated_lowpass_4khz": {
+            "count": 27,
+            "median_absolute_error": 425.95275859792446,
+            "mean_absolute_error": 563.5251247967583,
+            "rmse": 766.5448189209972,
+            "p90_absolute_error": 1328.4876769104662,
+            "p95_absolute_error": 1433.9838224764437
+          }
+        },
+        "accuracy_tolerance_hz": 400.0,
+        "analysis_ceiling_hz": 5500.0,
+        "default_threshold_false_accept_count": 1,
+        "default_threshold_unnecessary_rejection_count": 20,
+        "score_vs_error_bins": [
+          {
+            "score_midpoint": 0.1,
+            "count": 66,
+            "within_tolerance_fraction": 0.30303030303030304
+          },
+          {
+            "score_midpoint": 0.5,
+            "count": 4,
+            "within_tolerance_fraction": 0.75
+          },
+          {
+            "score_midpoint": 0.9,
+            "count": 20,
+            "within_tolerance_fraction": 1.0
+          }
+        ],
+        "score_vs_error_bins_by_data_origin": {
+          "synthetic": [
+            {
+              "score_midpoint": 0.1,
+              "count": 66,
+              "within_tolerance_fraction": 0.30303030303030304
+            },
+            {
+              "score_midpoint": 0.5,
+              "count": 4,
+              "within_tolerance_fraction": 0.75
+            },
+            {
+              "score_midpoint": 0.9,
+              "count": 20,
+              "within_tolerance_fraction": 1.0
+            }
+          ]
+        },
+        "score_distribution_by_error": {
+          "within_tolerance": {
+            "count": 43,
+            "median_score": 0.4114816036037805,
+            "p10_score": 0.0,
+            "p90_score": 0.9902288312217421
+          },
+          "outside_tolerance": {
+            "count": 47,
+            "median_score": 0.0,
+            "p10_score": 0.0,
+            "p90_score": 0.0
+          }
+        },
+        "exploratory_development_threshold": 0.01,
+        "heldout_evaluation_at_exploratory_threshold": {
+          "threshold": 0.01,
+          "tolerance_hz": 400.0,
+          "accepted_count": 16,
+          "false_accept_count": 1,
+          "unnecessary_rejection_count": 13,
+          "precision": 0.9375,
+          "recall": 0.5357142857142857
+        },
+        "heldout_evaluation_at_default_threshold": {
+          "threshold": 0.35,
+          "tolerance_hz": 400.0,
+          "accepted_count": 16,
+          "false_accept_count": 1,
+          "unnecessary_rejection_count": 13,
+          "precision": 0.9375,
+          "recall": 0.5357142857142857
+        },
+        "heldout_evaluation_by_data_origin": {
+          "synthetic": {
+            "development_recording_count": 30,
+            "evaluation_recording_count": 60,
+            "exploratory_development_threshold": 0.01,
+            "heldout_evaluation_at_exploratory_threshold": {
+              "threshold": 0.01,
+              "tolerance_hz": 400.0,
+              "accepted_count": 16,
+              "false_accept_count": 1,
+              "unnecessary_rejection_count": 13,
+              "precision": 0.9375,
+              "recall": 0.5357142857142857
+            }
+          }
+        },
+        "calibration_status": "insufficient: synthetic-only; threshold is not recommended for natural speech"
+      },
+      "f3": {
+        "count": 90,
+        "median_absolute_error": 376.69145048395376,
+        "mean_absolute_error": 506.6252281192436,
+        "rmse": 660.1567627208622,
+        "p90_absolute_error": 1221.9694730619335,
+        "p95_absolute_error": 1391.8837698958928,
+        "error_by_split": {
+          "development": {
+            "count": 30,
+            "median_absolute_error": 419.818478396053,
+            "mean_absolute_error": 500.2882964841132,
+            "rmse": 648.972640354999,
+            "p90_absolute_error": 1191.4976516584195,
+            "p95_absolute_error": 1355.2377379207926
+          },
+          "evaluation": {
+            "count": 60,
+            "median_absolute_error": 360.485304423554,
+            "mean_absolute_error": 509.79369393680884,
+            "rmse": 665.6783630887095,
+            "p90_absolute_error": 1221.969473061933,
+            "p95_absolute_error": 1385.8976015700487
+          }
+        },
+        "reference_count": 90,
+        "detection_failure_rate": 0.0,
+        "invalid_frame_rejection_rate": 0.0,
+        "heuristic_rejection_rate": 0.8555555555555555,
+        "accepted_measurement_count": 13,
+        "error_by_vowel": {
+          "/a/": {
+            "count": 30,
+            "median_absolute_error": 295.7312613525239,
+            "mean_absolute_error": 313.73555635807867,
+            "rmse": 374.84398229947686,
+            "p90_absolute_error": 510.56764535085443,
+            "p95_absolute_error": 712.3529902151432
+          },
+          "/i/": {
+            "count": 30,
+            "median_absolute_error": 184.01696295243755,
+            "mean_absolute_error": 209.79775896262885,
+            "rmse": 260.13622060540496,
+            "p90_absolute_error": 468.4491948931115,
+            "p95_absolute_error": 501.19456927888746
+          },
+          "/u/": {
+            "count": 30,
+            "median_absolute_error": 895.7512455988021,
+            "mean_absolute_error": 996.3423690370234,
+            "rmse": 1048.4474186916918,
+            "p90_absolute_error": 1449.904019613522,
+            "p95_absolute_error": 1491.2649816997862
+          }
+        },
+        "error_by_f0_range": {
+          "high": {
+            "count": 42,
+            "median_absolute_error": 322.51348974127677,
+            "mean_absolute_error": 492.02831909967244,
+            "rmse": 647.7426347463385,
+            "p90_absolute_error": 1211.5197850947452,
+            "p95_absolute_error": 1376.8827296152672
+          },
+          "low": {
+            "count": 18,
+            "median_absolute_error": 465.28436045406306,
+            "mean_absolute_error": 495.5023273047698,
+            "rmse": 625.1086214015494,
+            "p90_absolute_error": 1002.8150800426412,
+            "p95_absolute_error": 1212.3218447372399
+          },
+          "typical": {
+            "count": 30,
+            "median_absolute_error": 425.9470482467443,
+            "mean_absolute_error": 533.7346412353276,
+            "rmse": 696.8254098069035,
+            "p90_absolute_error": 1301.5773350204756,
+            "p95_absolute_error": 1398.021510005019
+          }
+        },
+        "error_by_data_origin": {
+          "synthetic": {
+            "count": 90,
+            "median_absolute_error": 376.69145048395376,
+            "mean_absolute_error": 506.6252281192436,
+            "rmse": 660.1567627208622,
+            "p90_absolute_error": 1221.9694730619335,
+            "p95_absolute_error": 1391.8837698958928
+          }
+        },
+        "error_by_signal_quality": {
+          "-10": {
+            "count": 18,
+            "median_absolute_error": 479.1938690176414,
+            "mean_absolute_error": 483.223610407769,
+            "rmse": 560.8261025295102,
+            "p90_absolute_error": 883.1810299992267,
+            "p95_absolute_error": 939.7704420242998
+          },
+          "0": {
+            "count": 36,
+            "median_absolute_error": 482.91283615530256,
+            "mean_absolute_error": 539.6899879794322,
+            "rmse": 633.0643084662366,
+            "p90_absolute_error": 949.978612083569,
+            "p95_absolute_error": 1188.723112872287
+          },
+          "10.0": {
+            "count": 18,
+            "median_absolute_error": 222.3884883985827,
+            "mean_absolute_error": 569.0146693847385,
+            "rmse": 819.1155906249561,
+            "p90_absolute_error": 1455.352297855311,
+            "p95_absolute_error": 1488.669023559846
+          },
+          "20": {
+            "count": 18,
+            "median_absolute_error": 145.84172531064473,
+            "mean_absolute_error": 401.5078848448466,
+            "rmse": 626.1131299050224,
+            "p90_absolute_error": 1333.0769645781288,
+            "p95_absolute_error": 1415.2643495677846
+          }
+        },
+        "error_by_recording_condition": {
+          "simulated_flat": {
+            "count": 63,
+            "median_absolute_error": 317.8731143263594,
+            "mean_absolute_error": 520.6615350313721,
+            "rmse": 682.4322543324818,
+            "p90_absolute_error": 1294.3657617654221,
+            "p95_absolute_error": 1397.7456662585498
+          },
+          "simulated_lowpass_4khz": {
+            "count": 27,
+            "median_absolute_error": 410.8823439813268,
+            "mean_absolute_error": 473.873845324277,
+            "rmse": 604.9994604371414,
+            "p90_absolute_error": 1078.4024748971765,
+            "p95_absolute_error": 1205.6767310970702
+          }
+        },
+        "accuracy_tolerance_hz": 400.0,
+        "analysis_ceiling_hz": 5500.0,
+        "default_threshold_false_accept_count": 0,
+        "default_threshold_unnecessary_rejection_count": 33,
+        "score_vs_error_bins": [
+          {
+            "score_midpoint": 0.1,
+            "count": 77,
+            "within_tolerance_fraction": 0.42857142857142855
+          },
+          {
+            "score_midpoint": 0.5,
+            "count": 2,
+            "within_tolerance_fraction": 1.0
+          },
+          {
+            "score_midpoint": 0.9,
+            "count": 11,
+            "within_tolerance_fraction": 1.0
+          }
+        ],
+        "score_vs_error_bins_by_data_origin": {
+          "synthetic": [
+            {
+              "score_midpoint": 0.1,
+              "count": 77,
+              "within_tolerance_fraction": 0.42857142857142855
+            },
+            {
+              "score_midpoint": 0.5,
+              "count": 2,
+              "within_tolerance_fraction": 1.0
+            },
+            {
+              "score_midpoint": 0.9,
+              "count": 11,
+              "within_tolerance_fraction": 1.0
+            }
+          ]
+        },
+        "score_distribution_by_error": {
+          "within_tolerance": {
+            "count": 46,
+            "median_score": 0.0,
+            "p10_score": 0.0,
+            "p90_score": 0.9899886949465773
+          },
+          "outside_tolerance": {
+            "count": 44,
+            "median_score": 0.0,
+            "p10_score": 0.0,
+            "p90_score": 0.0
+          }
+        },
+        "exploratory_development_threshold": 0.0,
+        "heldout_evaluation_at_exploratory_threshold": {
+          "threshold": 0.0,
+          "tolerance_hz": 400.0,
+          "accepted_count": 60,
+          "false_accept_count": 29,
+          "unnecessary_rejection_count": 0,
+          "precision": 0.5166666666666667,
+          "recall": 1.0
+        },
+        "heldout_evaluation_at_default_threshold": {
+          "threshold": 0.35,
+          "tolerance_hz": 400.0,
+          "accepted_count": 9,
+          "false_accept_count": 0,
+          "unnecessary_rejection_count": 22,
+          "precision": 1.0,
+          "recall": 0.2903225806451613
+        },
+        "heldout_evaluation_by_data_origin": {
+          "synthetic": {
+            "development_recording_count": 30,
+            "evaluation_recording_count": 60,
+            "exploratory_development_threshold": 0.0,
+            "heldout_evaluation_at_exploratory_threshold": {
+              "threshold": 0.0,
+              "tolerance_hz": 400.0,
+              "accepted_count": 60,
+              "false_accept_count": 29,
+              "unnecessary_rejection_count": 0,
+              "precision": 0.5166666666666667,
+              "recall": 1.0
+            }
+          }
+        },
+        "calibration_status": "insufficient: synthetic-only; threshold is not recommended for natural speech"
+      },
+      "vowel_classification": {
+        "known_reference_vowels": 90,
+        "accepted_classification_count": 9,
+        "classification_coverage": 0.1,
+        "accuracy_among_accepted": 1.0,
+        "accuracy_including_unknown_as_incorrect": 0.1,
+        "unknown_rejection_rate": 0.9,
+        "confusion_counts": {
+          "/a/": {
+            "/a/": 6,
+            "unknown": 24
+          },
+          "/i/": {
+            "/i/": 3,
+            "unknown": 27
+          },
+          "/u/": {
+            "unknown": 30
+          }
+        },
+        "precision_and_recall_by_vowel": {
+          "/a/": {
+            "precision": 1.0,
+            "recall": 0.2,
+            "reference_count": 30,
+            "accepted_count": 6
+          },
+          "/i/": {
+            "precision": 1.0,
+            "recall": 0.1,
+            "reference_count": 30,
+            "accepted_count": 3
+          },
+          "/u/": {
+            "precision": null,
+            "recall": 0.0,
+            "reference_count": 30,
+            "accepted_count": 0
+          }
+        },
+        "accuracy_by_data_origin": {
+          "synthetic": 0.1
+        },
+        "interpretation": "Performance is limited to the reference labels and recording conditions listed in the manifest."
+      }
+    }
+  },
+  "resonance_and_vowel": {
+    "classification_accuracy_by_f0_range": {
+      "synthetic:low": 0.2777777777777778,
+      "synthetic:typical": 0.16666666666666666,
+      "synthetic:high": 0.16666666666666666
+    },
+    "unknown_out_of_scope_reference_rejected": {
+      "synthetic": true
+    },
+    "formant_consistency_by_vowel_pitch_and_formant": {
+      "/a/": {
+        "high": {
+          "f1": {
+            "median_hz": 900.2393935616807,
+            "median_absolute_deviation_hz": 90.74437504871236,
+            "recording_count": 14
+          },
+          "f2": {
+            "median_hz": 1864.909237199085,
+            "median_absolute_deviation_hz": 346.88840243142977,
+            "recording_count": 14
+          },
+          "f3": {
+            "median_hz": 2890.776470693515,
+            "median_absolute_deviation_hz": 117.9845029932012,
+            "recording_count": 14
+          }
+        },
+        "low": {
+          "f1": {
+            "median_hz": 944.5582774741423,
+            "median_absolute_deviation_hz": 82.11276927709338,
+            "recording_count": 6
+          },
+          "f2": {
+            "median_hz": 1972.2938424619338,
+            "median_absolute_deviation_hz": 181.177103193633,
+            "recording_count": 6
+          },
+          "f3": {
+            "median_hz": 2848.8738806437514,
+            "median_absolute_deviation_hz": 164.52942169528478,
+            "recording_count": 6
+          }
+        },
+        "typical": {
+          "f1": {
+            "median_hz": 906.8644132758823,
+            "median_absolute_deviation_hz": 43.99236985264719,
+            "recording_count": 10
+          },
+          "f2": {
+            "median_hz": 1856.8535611121847,
+            "median_absolute_deviation_hz": 280.9798194057687,
+            "recording_count": 10
+          },
+          "f3": {
+            "median_hz": 2907.732188188538,
+            "median_absolute_deviation_hz": 171.46168082910322,
+            "recording_count": 10
+          }
+        }
+      },
+      "/i/": {
+        "high": {
+          "f1": {
+            "median_hz": 653.5886770388545,
+            "median_absolute_deviation_hz": 263.4945825977453,
+            "recording_count": 14
+          },
+          "f2": {
+            "median_hz": 2212.7524147412887,
+            "median_absolute_deviation_hz": 53.41638656121518,
+            "recording_count": 14
+          },
+          "f3": {
+            "median_hz": 3046.536291920427,
+            "median_absolute_deviation_hz": 150.56617916303549,
+            "recording_count": 14
+          }
+        },
+        "low": {
+          "f1": {
+            "median_hz": 999.032774066902,
+            "median_absolute_deviation_hz": 121.85423244754895,
+            "recording_count": 6
+          },
+          "f2": {
+            "median_hz": 2269.6548232117234,
+            "median_absolute_deviation_hz": 42.558877286588995,
+            "recording_count": 6
+          },
+          "f3": {
+            "median_hz": 3257.2030310498776,
+            "median_absolute_deviation_hz": 259.45273650751915,
+            "recording_count": 6
+          }
+        },
+        "typical": {
+          "f1": {
+            "median_hz": 640.797480879266,
+            "median_absolute_deviation_hz": 272.8713970894462,
+            "recording_count": 8
+          },
+          "f2": {
+            "median_hz": 2266.11469980994,
+            "median_absolute_deviation_hz": 49.62368861058917,
+            "recording_count": 10
+          },
+          "f3": {
+            "median_hz": 3067.504266962857,
+            "median_absolute_deviation_hz": 195.01105041347137,
+            "recording_count": 10
+          }
+        }
+      },
+      "/u/": {
+        "high": {
+          "f1": {
+            "median_hz": 866.5080062892491,
+            "median_absolute_deviation_hz": 38.91854856970167,
+            "recording_count": 13
+          },
+          "f2": {
+            "median_hz": 2058.971223241943,
+            "median_absolute_deviation_hz": 265.6702926120835,
+            "recording_count": 14
+          },
+          "f3": {
+            "median_hz": 3036.6511029172116,
+            "median_absolute_deviation_hz": 336.49656866195824,
+            "recording_count": 14
+          }
+        },
+        "low": {
+          "f1": {
+            "median_hz": 857.5719417757314,
+            "median_absolute_deviation_hz": 141.03933348311466,
+            "recording_count": 6
+          },
+          "f2": {
+            "median_hz": 2015.5397665933506,
+            "median_absolute_deviation_hz": 261.22536921460664,
+            "recording_count": 6
+          },
+          "f3": {
+            "median_hz": 3093.1858760073337,
+            "median_absolute_deviation_hz": 230.1397707590129,
+            "recording_count": 6
+          }
+        },
+        "typical": {
+          "f1": {
+            "median_hz": 828.4214968681424,
+            "median_absolute_deviation_hz": 121.91630288475005,
+            "recording_count": 10
+          },
+          "f2": {
+            "median_hz": 2198.298303580079,
+            "median_absolute_deviation_hz": 102.37931869140948,
+            "recording_count": 10
+          },
+          "f3": {
+            "median_hz": 3229.891709694354,
+            "median_absolute_deviation_hz": 273.0485979779148,
+            "recording_count": 10
+          }
+        }
+      }
+    },
+    "simulated_vowel_transition": {
+      "expected_sequence": [
+        "/a/",
+        "/i/"
+      ],
+      "detected_accepted_sequence": [
+        "/a/"
+      ],
+      "boundary_count_correct": false,
+      "status": "synthetic-only; not natural connected-speech validation"
+    },
+    "centroid_variation_for_fixed_synthetic_vowel_across_f0": {
+      "/a/": {
+        "by_f0": [
+          {
+            "f0_hz": 100,
+            "centroid_hz": 1298.5890478643298
+          },
+          {
+            "f0_hz": 220,
+            "centroid_hz": 1369.1637082988145
+          },
+          {
+            "f0_hz": 350,
+            "centroid_hz": 1401.850340897766
+          }
+        ],
+        "spread_hz": 103.26129303343623,
+        "interpretation": "Observed spectral-centroid change, not measured articulatory or perceptual drift."
+      },
+      "/i/": {
+        "by_f0": [
+          {
+            "f0_hz": 100,
+            "centroid_hz": 1598.5504120976452
+          },
+          {
+            "f0_hz": 220,
+            "centroid_hz": 1780.5802160650057
+          },
+          {
+            "f0_hz": 350,
+            "centroid_hz": 1466.2448607536562
+          }
+        ],
+        "spread_hz": 314.33535531134953,
+        "interpretation": "Observed spectral-centroid change, not measured articulatory or perceptual drift."
+      },
+      "/u/": {
+        "by_f0": [
+          {
+            "f0_hz": 100,
+            "centroid_hz": 1173.3842641471497
+          },
+          {
+            "f0_hz": 220,
+            "centroid_hz": 1330.179424463353
+          },
+          {
+            "f0_hz": 350,
+            "centroid_hz": 1277.5800726986774
+          }
+        ],
+        "spread_hz": 156.79516031620324,
+        "interpretation": "Observed spectral-centroid change, not measured articulatory or perceptual drift."
+      }
+    },
+    "normal_articulation_instability": "not measurable from isolated synthetic vowels; requires reviewed natural speech.",
+    "calibration_reference_robustness": "Only tested over the synthetic pitch/noise/device-response grid; not established for speakers or physical devices."
+  },
+  "dtw": {
+    "cases": [
+      {
+        "case": "identical",
+        "normalized_mean_cost": 1.3716446292919902e-09,
+        "reliable": true,
+        "alignment_error_frames": {
+          "count": 80,
+          "median_absolute_error": 0.0,
+          "mean_absolute_error": 0.0,
+          "rmse": 0.0,
+          "p90_absolute_error": 0.0,
+          "p95_absolute_error": 0.0
+        },
+        "segment_boundary_error_frames": {
+          "count": 2,
+          "median_absolute_error": 0.0,
+          "mean_absolute_error": 0.0,
+          "rmse": 0.0,
+          "p90_absolute_error": 0.0,
+          "p95_absolute_error": 0.0
+        },
+        "max_consecutive_warp_steps": 0,
+        "recording_length_ratio": 1.0
+      },
+      {
+        "case": "two-times-duration",
+        "normalized_mean_cost": 1.6237635950133585e-09,
+        "reliable": true,
+        "alignment_error_frames": {
+          "count": 80,
+          "median_absolute_error": 0.5,
+          "mean_absolute_error": 0.5,
+          "rmse": 0.5,
+          "p90_absolute_error": 0.5,
+          "p95_absolute_error": 0.5
+        },
+        "segment_boundary_error_frames": {
+          "count": 2,
+          "median_absolute_error": 0.5,
+          "mean_absolute_error": 0.5,
+          "rmse": 0.5,
+          "p90_absolute_error": 0.5,
+          "p95_absolute_error": 0.5
+        },
+        "max_consecutive_warp_steps": 1,
+        "recording_length_ratio": 2.0
+      },
+      {
+        "case": "unrelated",
+        "normalized_mean_cost": 1.0485190740141987,
+        "reliable": false,
+        "alignment_error_frames": {
+          "count": 0,
+          "median_absolute_error": null,
+          "mean_absolute_error": null,
+          "rmse": null,
+          "p90_absolute_error": null,
+          "p95_absolute_error": null
+        },
+        "segment_boundary_error_frames": {
+          "count": 0,
+          "median_absolute_error": null,
+          "mean_absolute_error": null,
+          "rmse": null,
+          "p90_absolute_error": null,
+          "p95_absolute_error": null
+        },
+        "max_consecutive_warp_steps": 5,
+        "recording_length_ratio": 1.0
+      },
+      {
+        "case": "pathological-hold",
+        "normalized_mean_cost": 9.357350451167347e-10,
+        "reliable": false,
+        "alignment_error_frames": {
+          "count": 0,
+          "median_absolute_error": null,
+          "mean_absolute_error": null,
+          "rmse": null,
+          "p90_absolute_error": null,
+          "p95_absolute_error": null
+        },
+        "segment_boundary_error_frames": {
+          "count": 0,
+          "median_absolute_error": null,
+          "mean_absolute_error": null,
+          "rmse": null,
+          "p90_absolute_error": null,
+          "p95_absolute_error": null
+        },
+        "max_consecutive_warp_steps": 40,
+        "recording_length_ratio": 1.5
+      }
+    ],
+    "false_alignment_of_unrelated_segments": 0,
+    "pathological_alignment_rejected": true,
+    "excessive_warp_rejection": true,
+    "interpretation": "Small synthetic feature benchmark only; DTW cost is not a probability."
+  },
+  "dtw_limitations": {
+    "status": "Existing unit tests cover identical, slowed, noisy, unrelated, and pathological synthetic feature sequences. No ground-truth speech segment alignment corpus is available.",
+    "cost_interpretation": "Normalized DTW cost is a distance, not probability or standalone confidence."
+  }
+}

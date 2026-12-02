@@ -1,0 +1,6026 @@
+{
+  "schema_version": 1,
+  "title": "VoiceTrain independent-validation dataset definition",
+  "external_recordings": [],
+  "provenance": {
+    "external_reference_recordings": [],
+    "note": "No external speech corpus or manually reviewed human annotation is currently included."
+  },
+  "external_recording_schema": {
+    "required_fields": [
+      "recording_id",
+      "audio_path",
+      "source",
+      "license",
+      "recording_conditions",
+      "evaluation_split",
+      "kind",
+      "reference_annotations"
+    ],
+    "speaker_id": "Optional pseudonymous ID; required on every record if the corpus contains multiple speakers. Speaker IDs must not cross splits.",
+    "evaluation_split": [
+      "development",
+      "evaluation"
+    ],
+    "kind": [
+      "pitch",
+      "formant",
+      "pitch_formant",
+      "segmentation"
+    ],
+    "kind_guidance": "Use pitch_formant for one recording carrying both acoustic reference types; use segmentation for TextGrid-only boundary references.",
+    "reference_annotations": {
+      "annotation_method": "Document how labels were obtained and reviewed; do not identify Praat or another algorithm as infallible ground truth.",
+      "reviewers": [
+        "Pseudonymous reviewer identifiers; never personal information."
+      ],
+      "segments": {
+        "pitch": [
+          {
+            "start_s": 0.0,
+            "end_s": 0.1,
+            "f0_hz": 125.0,
+            "voiced": true,
+            "annotation_quality": "reviewed",
+            "reviewer_id": "reviewer-01",
+            "annotation_confidence": 0.9
+          }
+        ],
+        "formant": [
+          {
+            "start_s": 0.2,
+            "end_s": 0.4,
+            "vowel": "/a/",
+            "formants_hz": [
+              700.0,
+              1200.0,
+              null
+            ],
+            "annotation_quality": "reviewed",
+            "reviewer_id": "reviewer-01",
+            "reviewer_notes": "F3 not identifiable with sufficient confidence."
+          }
+        ]
+      },
+      "annotation_sources": [
+        {
+          "format": "praat_textgrid",
+          "path": "annotations/recording.TextGrid",
+          "tier_roles": {
+            "speech": "speech",
+            "voicing": "voicing",
+            "vowel": "vowels",
+            "unknown": "uncertain"
+          }
+        },
+        {
+          "format": "csv",
+          "path": "annotations/recording-formants.csv",
+          "default_window_duration_s": 0.025
+        }
+      ],
+      "csv_columns": {
+        "pitch": "start_s,end_s,voiced,f0_hz OR timestamp_s,match_tolerance_s,voiced,f0_hz",
+        "formant": "start_s,end_s,vowel,f1_hz,f2_hz,f3_hz OR timestamp_s,vowel,f1_hz,f2_hz,f3_hz"
+      },
+      "missing_value_rule": "Blank CSV formants and explicit JSON nulls remain missing; pitch F0 must be null for unvoiced references."
+    }
+  },
+  "generation": {
+    "sample_rate_hz": 16000,
+    "duration_s": 0.8,
+    "random_seed": 18473,
+    "splits": {
+      "development": "Pitch fundamental <= 125 Hz; formant fundamental == 100 Hz. Development examples may be used for exploratory threshold selection only.",
+      "evaluation": "Pitch fundamental >= 220 Hz; formant fundamental >= 220 Hz. No evaluation example is used for threshold selection."
+    },
+    "pitch": {
+      "fundamentals_hz": [
+        80,
+        125,
+        220,
+        440
+      ],
+      "snr_db": [
+        20,
+        0,
+        -10
+      ],
+      "unvoiced_noise_snr_dbfs": [
+        -35,
+        -20,
+        -10
+      ],
+      "vowels": [],
+      "reference": "Exact oscillator fundamental and generated voiced/unvoiced state."
+    },
+    "stage41_pitch": {
+      "development_fundamentals_hz": [
+        100,
+        180,
+        330
+      ],
+      "evaluation_fundamentals_hz": [
+        160,
+        280,
+        550
+      ],
+      "snr_db": [
+        20,
+        0,
+        -10
+      ],
+      "spectral_tilts": {
+        "steep": 1.5,
+        "inverse": 1.0,
+        "shallow": 0.5,
+        "weak_fundamental": 1.0
+      },
+      "durations_s": [
+        0.35,
+        0.65,
+        0.9
+      ],
+      "leading_silence_s": [
+        0.0,
+        0.08
+      ],
+      "transition_cases": [
+        {
+          "split": "development",
+          "start_f0_hz": 140,
+          "end_f0_hz": 220,
+          "transition": "gradual",
+          "duration_s": 0.9
+        },
+        {
+          "split": "evaluation",
+          "start_f0_hz": 220,
+          "end_f0_hz": 440,
+          "transition": "abrupt",
+          "duration_s": 0.9
+        }
+      ],
+      "reference": "Known synthetic oscillator trajectory; harmonic envelopes, durations, and noise are controlled independently."
+    },
+    "formants": {
+      "vowels": {
+        "/a/": [
+          [
+            700,
+            80
+          ],
+          [
+            1200,
+            100
+          ],
+          [
+            2600,
+            150
+          ]
+        ],
+        "/i/": [
+          [
+            300,
+            70
+          ],
+          [
+            2300,
+            100
+          ],
+          [
+            3000,
+            150
+          ]
+        ],
+        "/u/": [
+          [
+            350,
+            70
+          ],
+          [
+            900,
+            90
+          ],
+          [
+            2200,
+            140
+          ]
+        ]
+      },
+      "fundamentals_hz": [
+        100,
+        220,
+        350
+      ],
+      "snr_db": [
+        20,
+        0,
+        -10
+      ],
+      "device_responses": [
+        "flat",
+        "lowpass_4khz"
+      ],
+      "stage41_fundamentals_hz": [
+        160,
+        300,
+        440
+      ],
+      "stage41_snr_db": [
+        10,
+        0
+      ],
+      "stage41_bandwidth_scales": [
+        0.7,
+        1.3
+      ],
+      "reference": "Exact poles and bandwidths used by the synthetic all-pole source-filter generator; these are not human vocal-tract annotations."
+    },
+    "source": "Procedurally generated by validation/run_evaluation.py using SciPy signal processing.",
+    "license": "Original synthetic signals; no third-party recordings or source material."
+  },
+  "limitations": [
+    "Synthetic signals do not represent speakers, natural articulation, rooms, or physical recording devices.",
+    "Praat Burg and YIN are evaluated against generator parameters, not treated as reference algorithms.",
+    "Synthetic calibration cannot establish thresholds or probabilities for natural speech."
+  ],
+  "recordings": [
+    {
+      "recording_id": "pitch-80hz-20db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "low",
+        "reference_f0_hz": 80.0,
+        "snr_db": 20,
+        "device": "synthetic_flat"
+      },
+      "reference_annotations": {
+        "f0_hz": 80.0,
+        "voiced": true
+      },
+      "available_ground_truth_measurements": [
+        "f0_hz",
+        "voiced"
+      ],
+      "evaluation_split": "development",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "pitch-80hz-0db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "low",
+        "reference_f0_hz": 80.0,
+        "snr_db": 0,
+        "device": "synthetic_flat"
+      },
+      "reference_annotations": {
+        "f0_hz": 80.0,
+        "voiced": true
+      },
+      "available_ground_truth_measurements": [
+        "f0_hz",
+        "voiced"
+      ],
+      "evaluation_split": "development",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "pitch-80hz--10db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "low",
+        "reference_f0_hz": 80.0,
+        "snr_db": -10,
+        "device": "synthetic_flat"
+      },
+      "reference_annotations": {
+        "f0_hz": 80.0,
+        "voiced": true
+      },
+      "available_ground_truth_measurements": [
+        "f0_hz",
+        "voiced"
+      ],
+      "evaluation_split": "development",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "pitch-125hz-20db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "typical",
+        "reference_f0_hz": 125.0,
+        "snr_db": 20,
+        "device": "synthetic_flat"
+      },
+      "reference_annotations": {
+        "f0_hz": 125.0,
+        "voiced": true
+      },
+      "available_ground_truth_measurements": [
+        "f0_hz",
+        "voiced"
+      ],
+      "evaluation_split": "development",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "pitch-125hz-0db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "typical",
+        "reference_f0_hz": 125.0,
+        "snr_db": 0,
+        "device": "synthetic_flat"
+      },
+      "reference_annotations": {
+        "f0_hz": 125.0,
+        "voiced": true
+      },
+      "available_ground_truth_measurements": [
+        "f0_hz",
+        "voiced"
+      ],
+      "evaluation_split": "development",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "pitch-125hz--10db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "typical",
+        "reference_f0_hz": 125.0,
+        "snr_db": -10,
+        "device": "synthetic_flat"
+      },
+      "reference_annotations": {
+        "f0_hz": 125.0,
+        "voiced": true
+      },
+      "available_ground_truth_measurements": [
+        "f0_hz",
+        "voiced"
+      ],
+      "evaluation_split": "development",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "pitch-220hz-20db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "high",
+        "reference_f0_hz": 220.0,
+        "snr_db": 20,
+        "device": "synthetic_flat"
+      },
+      "reference_annotations": {
+        "f0_hz": 220.0,
+        "voiced": true
+      },
+      "available_ground_truth_measurements": [
+        "f0_hz",
+        "voiced"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "pitch-220hz-0db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "high",
+        "reference_f0_hz": 220.0,
+        "snr_db": 0,
+        "device": "synthetic_flat"
+      },
+      "reference_annotations": {
+        "f0_hz": 220.0,
+        "voiced": true
+      },
+      "available_ground_truth_measurements": [
+        "f0_hz",
+        "voiced"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "pitch-220hz--10db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "high",
+        "reference_f0_hz": 220.0,
+        "snr_db": -10,
+        "device": "synthetic_flat"
+      },
+      "reference_annotations": {
+        "f0_hz": 220.0,
+        "voiced": true
+      },
+      "available_ground_truth_measurements": [
+        "f0_hz",
+        "voiced"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "pitch-440hz-20db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "very_high",
+        "reference_f0_hz": 440.0,
+        "snr_db": 20,
+        "device": "synthetic_flat"
+      },
+      "reference_annotations": {
+        "f0_hz": 440.0,
+        "voiced": true
+      },
+      "available_ground_truth_measurements": [
+        "f0_hz",
+        "voiced"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "pitch-440hz-0db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "very_high",
+        "reference_f0_hz": 440.0,
+        "snr_db": 0,
+        "device": "synthetic_flat"
+      },
+      "reference_annotations": {
+        "f0_hz": 440.0,
+        "voiced": true
+      },
+      "available_ground_truth_measurements": [
+        "f0_hz",
+        "voiced"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "pitch-440hz--10db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "very_high",
+        "reference_f0_hz": 440.0,
+        "snr_db": -10,
+        "device": "synthetic_flat"
+      },
+      "reference_annotations": {
+        "f0_hz": 440.0,
+        "voiced": true
+      },
+      "available_ground_truth_measurements": [
+        "f0_hz",
+        "voiced"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-development-100hz-steep-20db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "typical",
+        "reference_f0_hz": 100.0,
+        "snr_db": 20.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 1.5,
+        "harmonic_profile": "steep",
+        "duration_s": 0.35,
+        "leading_silence_s": 0.0
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.0,
+            "end_s": 0.35,
+            "f0_hz": 100.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "development",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-development-100hz-steep-0db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "typical",
+        "reference_f0_hz": 100.0,
+        "snr_db": 0.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 1.5,
+        "harmonic_profile": "steep",
+        "duration_s": 0.65,
+        "leading_silence_s": 0.0
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.0,
+            "end_s": 0.65,
+            "f0_hz": 100.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "development",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-development-100hz-steep--10db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "typical",
+        "reference_f0_hz": 100.0,
+        "snr_db": -10.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 1.5,
+        "harmonic_profile": "steep",
+        "duration_s": 0.9,
+        "leading_silence_s": 0.0
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.0,
+            "end_s": 0.9,
+            "f0_hz": 100.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "development",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-development-100hz-inverse-20db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "typical",
+        "reference_f0_hz": 100.0,
+        "snr_db": 20.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 1.0,
+        "harmonic_profile": "inverse",
+        "duration_s": 0.65,
+        "leading_silence_s": 0.08
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.08,
+            "end_s": 0.73,
+            "f0_hz": 100.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "development",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-development-100hz-inverse-0db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "typical",
+        "reference_f0_hz": 100.0,
+        "snr_db": 0.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 1.0,
+        "harmonic_profile": "inverse",
+        "duration_s": 0.9,
+        "leading_silence_s": 0.08
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.08,
+            "end_s": 0.98,
+            "f0_hz": 100.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "development",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-development-100hz-inverse--10db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "typical",
+        "reference_f0_hz": 100.0,
+        "snr_db": -10.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 1.0,
+        "harmonic_profile": "inverse",
+        "duration_s": 0.35,
+        "leading_silence_s": 0.08
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.08,
+            "end_s": 0.43,
+            "f0_hz": 100.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "development",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-development-100hz-shallow-20db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "typical",
+        "reference_f0_hz": 100.0,
+        "snr_db": 20.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 0.5,
+        "harmonic_profile": "shallow",
+        "duration_s": 0.9,
+        "leading_silence_s": 0.0
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.0,
+            "end_s": 0.9,
+            "f0_hz": 100.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "development",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-development-100hz-shallow-0db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "typical",
+        "reference_f0_hz": 100.0,
+        "snr_db": 0.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 0.5,
+        "harmonic_profile": "shallow",
+        "duration_s": 0.35,
+        "leading_silence_s": 0.0
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.0,
+            "end_s": 0.35,
+            "f0_hz": 100.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "development",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-development-100hz-shallow--10db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "typical",
+        "reference_f0_hz": 100.0,
+        "snr_db": -10.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 0.5,
+        "harmonic_profile": "shallow",
+        "duration_s": 0.65,
+        "leading_silence_s": 0.0
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.0,
+            "end_s": 0.65,
+            "f0_hz": 100.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "development",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-development-100hz-weak_fundamental-20db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "typical",
+        "reference_f0_hz": 100.0,
+        "snr_db": 20.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 1.0,
+        "harmonic_profile": "weak_fundamental",
+        "duration_s": 0.35,
+        "leading_silence_s": 0.08
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.08,
+            "end_s": 0.43,
+            "f0_hz": 100.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "development",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-development-100hz-weak_fundamental-0db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "typical",
+        "reference_f0_hz": 100.0,
+        "snr_db": 0.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 1.0,
+        "harmonic_profile": "weak_fundamental",
+        "duration_s": 0.65,
+        "leading_silence_s": 0.08
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.08,
+            "end_s": 0.73,
+            "f0_hz": 100.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "development",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-development-100hz-weak_fundamental--10db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "typical",
+        "reference_f0_hz": 100.0,
+        "snr_db": -10.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 1.0,
+        "harmonic_profile": "weak_fundamental",
+        "duration_s": 0.9,
+        "leading_silence_s": 0.08
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.08,
+            "end_s": 0.98,
+            "f0_hz": 100.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "development",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-development-180hz-steep-20db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "typical",
+        "reference_f0_hz": 180.0,
+        "snr_db": 20.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 1.5,
+        "harmonic_profile": "steep",
+        "duration_s": 0.65,
+        "leading_silence_s": 0.08
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.08,
+            "end_s": 0.73,
+            "f0_hz": 180.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "development",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-development-180hz-steep-0db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "typical",
+        "reference_f0_hz": 180.0,
+        "snr_db": 0.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 1.5,
+        "harmonic_profile": "steep",
+        "duration_s": 0.9,
+        "leading_silence_s": 0.08
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.08,
+            "end_s": 0.98,
+            "f0_hz": 180.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "development",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-development-180hz-steep--10db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "typical",
+        "reference_f0_hz": 180.0,
+        "snr_db": -10.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 1.5,
+        "harmonic_profile": "steep",
+        "duration_s": 0.35,
+        "leading_silence_s": 0.08
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.08,
+            "end_s": 0.43,
+            "f0_hz": 180.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "development",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-development-180hz-inverse-20db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "typical",
+        "reference_f0_hz": 180.0,
+        "snr_db": 20.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 1.0,
+        "harmonic_profile": "inverse",
+        "duration_s": 0.9,
+        "leading_silence_s": 0.0
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.0,
+            "end_s": 0.9,
+            "f0_hz": 180.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "development",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-development-180hz-inverse-0db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "typical",
+        "reference_f0_hz": 180.0,
+        "snr_db": 0.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 1.0,
+        "harmonic_profile": "inverse",
+        "duration_s": 0.35,
+        "leading_silence_s": 0.0
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.0,
+            "end_s": 0.35,
+            "f0_hz": 180.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "development",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-development-180hz-inverse--10db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "typical",
+        "reference_f0_hz": 180.0,
+        "snr_db": -10.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 1.0,
+        "harmonic_profile": "inverse",
+        "duration_s": 0.65,
+        "leading_silence_s": 0.0
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.0,
+            "end_s": 0.65,
+            "f0_hz": 180.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "development",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-development-180hz-shallow-20db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "typical",
+        "reference_f0_hz": 180.0,
+        "snr_db": 20.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 0.5,
+        "harmonic_profile": "shallow",
+        "duration_s": 0.35,
+        "leading_silence_s": 0.08
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.08,
+            "end_s": 0.43,
+            "f0_hz": 180.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "development",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-development-180hz-shallow-0db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "typical",
+        "reference_f0_hz": 180.0,
+        "snr_db": 0.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 0.5,
+        "harmonic_profile": "shallow",
+        "duration_s": 0.65,
+        "leading_silence_s": 0.08
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.08,
+            "end_s": 0.73,
+            "f0_hz": 180.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "development",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-development-180hz-shallow--10db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "typical",
+        "reference_f0_hz": 180.0,
+        "snr_db": -10.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 0.5,
+        "harmonic_profile": "shallow",
+        "duration_s": 0.9,
+        "leading_silence_s": 0.08
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.08,
+            "end_s": 0.98,
+            "f0_hz": 180.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "development",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-development-180hz-weak_fundamental-20db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "typical",
+        "reference_f0_hz": 180.0,
+        "snr_db": 20.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 1.0,
+        "harmonic_profile": "weak_fundamental",
+        "duration_s": 0.65,
+        "leading_silence_s": 0.0
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.0,
+            "end_s": 0.65,
+            "f0_hz": 180.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "development",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-development-180hz-weak_fundamental-0db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "typical",
+        "reference_f0_hz": 180.0,
+        "snr_db": 0.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 1.0,
+        "harmonic_profile": "weak_fundamental",
+        "duration_s": 0.9,
+        "leading_silence_s": 0.0
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.0,
+            "end_s": 0.9,
+            "f0_hz": 180.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "development",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-development-180hz-weak_fundamental--10db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "typical",
+        "reference_f0_hz": 180.0,
+        "snr_db": -10.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 1.0,
+        "harmonic_profile": "weak_fundamental",
+        "duration_s": 0.35,
+        "leading_silence_s": 0.0
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.0,
+            "end_s": 0.35,
+            "f0_hz": 180.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "development",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-development-330hz-steep-20db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "high",
+        "reference_f0_hz": 330.0,
+        "snr_db": 20.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 1.5,
+        "harmonic_profile": "steep",
+        "duration_s": 0.9,
+        "leading_silence_s": 0.0
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.0,
+            "end_s": 0.9,
+            "f0_hz": 330.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "development",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-development-330hz-steep-0db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "high",
+        "reference_f0_hz": 330.0,
+        "snr_db": 0.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 1.5,
+        "harmonic_profile": "steep",
+        "duration_s": 0.35,
+        "leading_silence_s": 0.0
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.0,
+            "end_s": 0.35,
+            "f0_hz": 330.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "development",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-development-330hz-steep--10db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "high",
+        "reference_f0_hz": 330.0,
+        "snr_db": -10.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 1.5,
+        "harmonic_profile": "steep",
+        "duration_s": 0.65,
+        "leading_silence_s": 0.0
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.0,
+            "end_s": 0.65,
+            "f0_hz": 330.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "development",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-development-330hz-inverse-20db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "high",
+        "reference_f0_hz": 330.0,
+        "snr_db": 20.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 1.0,
+        "harmonic_profile": "inverse",
+        "duration_s": 0.35,
+        "leading_silence_s": 0.08
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.08,
+            "end_s": 0.43,
+            "f0_hz": 330.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "development",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-development-330hz-inverse-0db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "high",
+        "reference_f0_hz": 330.0,
+        "snr_db": 0.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 1.0,
+        "harmonic_profile": "inverse",
+        "duration_s": 0.65,
+        "leading_silence_s": 0.08
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.08,
+            "end_s": 0.73,
+            "f0_hz": 330.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "development",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-development-330hz-inverse--10db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "high",
+        "reference_f0_hz": 330.0,
+        "snr_db": -10.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 1.0,
+        "harmonic_profile": "inverse",
+        "duration_s": 0.9,
+        "leading_silence_s": 0.08
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.08,
+            "end_s": 0.98,
+            "f0_hz": 330.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "development",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-development-330hz-shallow-20db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "high",
+        "reference_f0_hz": 330.0,
+        "snr_db": 20.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 0.5,
+        "harmonic_profile": "shallow",
+        "duration_s": 0.65,
+        "leading_silence_s": 0.0
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.0,
+            "end_s": 0.65,
+            "f0_hz": 330.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "development",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-development-330hz-shallow-0db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "high",
+        "reference_f0_hz": 330.0,
+        "snr_db": 0.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 0.5,
+        "harmonic_profile": "shallow",
+        "duration_s": 0.9,
+        "leading_silence_s": 0.0
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.0,
+            "end_s": 0.9,
+            "f0_hz": 330.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "development",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-development-330hz-shallow--10db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "high",
+        "reference_f0_hz": 330.0,
+        "snr_db": -10.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 0.5,
+        "harmonic_profile": "shallow",
+        "duration_s": 0.35,
+        "leading_silence_s": 0.0
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.0,
+            "end_s": 0.35,
+            "f0_hz": 330.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "development",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-development-330hz-weak_fundamental-20db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "high",
+        "reference_f0_hz": 330.0,
+        "snr_db": 20.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 1.0,
+        "harmonic_profile": "weak_fundamental",
+        "duration_s": 0.9,
+        "leading_silence_s": 0.08
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.08,
+            "end_s": 0.98,
+            "f0_hz": 330.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "development",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-development-330hz-weak_fundamental-0db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "high",
+        "reference_f0_hz": 330.0,
+        "snr_db": 0.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 1.0,
+        "harmonic_profile": "weak_fundamental",
+        "duration_s": 0.35,
+        "leading_silence_s": 0.08
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.08,
+            "end_s": 0.43,
+            "f0_hz": 330.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "development",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-development-330hz-weak_fundamental--10db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "high",
+        "reference_f0_hz": 330.0,
+        "snr_db": -10.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 1.0,
+        "harmonic_profile": "weak_fundamental",
+        "duration_s": 0.65,
+        "leading_silence_s": 0.08
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.08,
+            "end_s": 0.73,
+            "f0_hz": 330.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "development",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-evaluation-160hz-steep-20db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "typical",
+        "reference_f0_hz": 160.0,
+        "snr_db": 20.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 1.5,
+        "harmonic_profile": "steep",
+        "duration_s": 0.35,
+        "leading_silence_s": 0.0
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.0,
+            "end_s": 0.35,
+            "f0_hz": 160.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-evaluation-160hz-steep-0db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "typical",
+        "reference_f0_hz": 160.0,
+        "snr_db": 0.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 1.5,
+        "harmonic_profile": "steep",
+        "duration_s": 0.65,
+        "leading_silence_s": 0.0
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.0,
+            "end_s": 0.65,
+            "f0_hz": 160.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-evaluation-160hz-steep--10db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "typical",
+        "reference_f0_hz": 160.0,
+        "snr_db": -10.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 1.5,
+        "harmonic_profile": "steep",
+        "duration_s": 0.9,
+        "leading_silence_s": 0.0
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.0,
+            "end_s": 0.9,
+            "f0_hz": 160.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-evaluation-160hz-inverse-20db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "typical",
+        "reference_f0_hz": 160.0,
+        "snr_db": 20.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 1.0,
+        "harmonic_profile": "inverse",
+        "duration_s": 0.65,
+        "leading_silence_s": 0.08
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.08,
+            "end_s": 0.73,
+            "f0_hz": 160.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-evaluation-160hz-inverse-0db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "typical",
+        "reference_f0_hz": 160.0,
+        "snr_db": 0.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 1.0,
+        "harmonic_profile": "inverse",
+        "duration_s": 0.9,
+        "leading_silence_s": 0.08
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.08,
+            "end_s": 0.98,
+            "f0_hz": 160.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-evaluation-160hz-inverse--10db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "typical",
+        "reference_f0_hz": 160.0,
+        "snr_db": -10.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 1.0,
+        "harmonic_profile": "inverse",
+        "duration_s": 0.35,
+        "leading_silence_s": 0.08
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.08,
+            "end_s": 0.43,
+            "f0_hz": 160.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-evaluation-160hz-shallow-20db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "typical",
+        "reference_f0_hz": 160.0,
+        "snr_db": 20.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 0.5,
+        "harmonic_profile": "shallow",
+        "duration_s": 0.9,
+        "leading_silence_s": 0.0
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.0,
+            "end_s": 0.9,
+            "f0_hz": 160.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-evaluation-160hz-shallow-0db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "typical",
+        "reference_f0_hz": 160.0,
+        "snr_db": 0.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 0.5,
+        "harmonic_profile": "shallow",
+        "duration_s": 0.35,
+        "leading_silence_s": 0.0
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.0,
+            "end_s": 0.35,
+            "f0_hz": 160.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-evaluation-160hz-shallow--10db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "typical",
+        "reference_f0_hz": 160.0,
+        "snr_db": -10.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 0.5,
+        "harmonic_profile": "shallow",
+        "duration_s": 0.65,
+        "leading_silence_s": 0.0
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.0,
+            "end_s": 0.65,
+            "f0_hz": 160.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-evaluation-160hz-weak_fundamental-20db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "typical",
+        "reference_f0_hz": 160.0,
+        "snr_db": 20.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 1.0,
+        "harmonic_profile": "weak_fundamental",
+        "duration_s": 0.35,
+        "leading_silence_s": 0.08
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.08,
+            "end_s": 0.43,
+            "f0_hz": 160.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-evaluation-160hz-weak_fundamental-0db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "typical",
+        "reference_f0_hz": 160.0,
+        "snr_db": 0.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 1.0,
+        "harmonic_profile": "weak_fundamental",
+        "duration_s": 0.65,
+        "leading_silence_s": 0.08
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.08,
+            "end_s": 0.73,
+            "f0_hz": 160.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-evaluation-160hz-weak_fundamental--10db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "typical",
+        "reference_f0_hz": 160.0,
+        "snr_db": -10.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 1.0,
+        "harmonic_profile": "weak_fundamental",
+        "duration_s": 0.9,
+        "leading_silence_s": 0.08
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.08,
+            "end_s": 0.98,
+            "f0_hz": 160.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-evaluation-280hz-steep-20db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "high",
+        "reference_f0_hz": 280.0,
+        "snr_db": 20.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 1.5,
+        "harmonic_profile": "steep",
+        "duration_s": 0.65,
+        "leading_silence_s": 0.08
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.08,
+            "end_s": 0.73,
+            "f0_hz": 280.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-evaluation-280hz-steep-0db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "high",
+        "reference_f0_hz": 280.0,
+        "snr_db": 0.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 1.5,
+        "harmonic_profile": "steep",
+        "duration_s": 0.9,
+        "leading_silence_s": 0.08
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.08,
+            "end_s": 0.98,
+            "f0_hz": 280.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-evaluation-280hz-steep--10db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "high",
+        "reference_f0_hz": 280.0,
+        "snr_db": -10.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 1.5,
+        "harmonic_profile": "steep",
+        "duration_s": 0.35,
+        "leading_silence_s": 0.08
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.08,
+            "end_s": 0.43,
+            "f0_hz": 280.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-evaluation-280hz-inverse-20db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "high",
+        "reference_f0_hz": 280.0,
+        "snr_db": 20.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 1.0,
+        "harmonic_profile": "inverse",
+        "duration_s": 0.9,
+        "leading_silence_s": 0.0
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.0,
+            "end_s": 0.9,
+            "f0_hz": 280.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-evaluation-280hz-inverse-0db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "high",
+        "reference_f0_hz": 280.0,
+        "snr_db": 0.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 1.0,
+        "harmonic_profile": "inverse",
+        "duration_s": 0.35,
+        "leading_silence_s": 0.0
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.0,
+            "end_s": 0.35,
+            "f0_hz": 280.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-evaluation-280hz-inverse--10db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "high",
+        "reference_f0_hz": 280.0,
+        "snr_db": -10.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 1.0,
+        "harmonic_profile": "inverse",
+        "duration_s": 0.65,
+        "leading_silence_s": 0.0
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.0,
+            "end_s": 0.65,
+            "f0_hz": 280.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-evaluation-280hz-shallow-20db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "high",
+        "reference_f0_hz": 280.0,
+        "snr_db": 20.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 0.5,
+        "harmonic_profile": "shallow",
+        "duration_s": 0.35,
+        "leading_silence_s": 0.08
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.08,
+            "end_s": 0.43,
+            "f0_hz": 280.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-evaluation-280hz-shallow-0db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "high",
+        "reference_f0_hz": 280.0,
+        "snr_db": 0.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 0.5,
+        "harmonic_profile": "shallow",
+        "duration_s": 0.65,
+        "leading_silence_s": 0.08
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.08,
+            "end_s": 0.73,
+            "f0_hz": 280.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-evaluation-280hz-shallow--10db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "high",
+        "reference_f0_hz": 280.0,
+        "snr_db": -10.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 0.5,
+        "harmonic_profile": "shallow",
+        "duration_s": 0.9,
+        "leading_silence_s": 0.08
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.08,
+            "end_s": 0.98,
+            "f0_hz": 280.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-evaluation-280hz-weak_fundamental-20db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "high",
+        "reference_f0_hz": 280.0,
+        "snr_db": 20.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 1.0,
+        "harmonic_profile": "weak_fundamental",
+        "duration_s": 0.65,
+        "leading_silence_s": 0.0
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.0,
+            "end_s": 0.65,
+            "f0_hz": 280.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-evaluation-280hz-weak_fundamental-0db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "high",
+        "reference_f0_hz": 280.0,
+        "snr_db": 0.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 1.0,
+        "harmonic_profile": "weak_fundamental",
+        "duration_s": 0.9,
+        "leading_silence_s": 0.0
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.0,
+            "end_s": 0.9,
+            "f0_hz": 280.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-evaluation-280hz-weak_fundamental--10db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "high",
+        "reference_f0_hz": 280.0,
+        "snr_db": -10.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 1.0,
+        "harmonic_profile": "weak_fundamental",
+        "duration_s": 0.35,
+        "leading_silence_s": 0.0
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.0,
+            "end_s": 0.35,
+            "f0_hz": 280.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-evaluation-550hz-steep-20db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "very_high",
+        "reference_f0_hz": 550.0,
+        "snr_db": 20.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 1.5,
+        "harmonic_profile": "steep",
+        "duration_s": 0.9,
+        "leading_silence_s": 0.0
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.0,
+            "end_s": 0.9,
+            "f0_hz": 550.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-evaluation-550hz-steep-0db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "very_high",
+        "reference_f0_hz": 550.0,
+        "snr_db": 0.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 1.5,
+        "harmonic_profile": "steep",
+        "duration_s": 0.35,
+        "leading_silence_s": 0.0
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.0,
+            "end_s": 0.35,
+            "f0_hz": 550.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-evaluation-550hz-steep--10db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "very_high",
+        "reference_f0_hz": 550.0,
+        "snr_db": -10.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 1.5,
+        "harmonic_profile": "steep",
+        "duration_s": 0.65,
+        "leading_silence_s": 0.0
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.0,
+            "end_s": 0.65,
+            "f0_hz": 550.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-evaluation-550hz-inverse-20db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "very_high",
+        "reference_f0_hz": 550.0,
+        "snr_db": 20.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 1.0,
+        "harmonic_profile": "inverse",
+        "duration_s": 0.35,
+        "leading_silence_s": 0.08
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.08,
+            "end_s": 0.43,
+            "f0_hz": 550.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-evaluation-550hz-inverse-0db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "very_high",
+        "reference_f0_hz": 550.0,
+        "snr_db": 0.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 1.0,
+        "harmonic_profile": "inverse",
+        "duration_s": 0.65,
+        "leading_silence_s": 0.08
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.08,
+            "end_s": 0.73,
+            "f0_hz": 550.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-evaluation-550hz-inverse--10db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "very_high",
+        "reference_f0_hz": 550.0,
+        "snr_db": -10.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 1.0,
+        "harmonic_profile": "inverse",
+        "duration_s": 0.9,
+        "leading_silence_s": 0.08
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.08,
+            "end_s": 0.98,
+            "f0_hz": 550.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-evaluation-550hz-shallow-20db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "very_high",
+        "reference_f0_hz": 550.0,
+        "snr_db": 20.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 0.5,
+        "harmonic_profile": "shallow",
+        "duration_s": 0.65,
+        "leading_silence_s": 0.0
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.0,
+            "end_s": 0.65,
+            "f0_hz": 550.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-evaluation-550hz-shallow-0db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "very_high",
+        "reference_f0_hz": 550.0,
+        "snr_db": 0.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 0.5,
+        "harmonic_profile": "shallow",
+        "duration_s": 0.9,
+        "leading_silence_s": 0.0
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.0,
+            "end_s": 0.9,
+            "f0_hz": 550.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-evaluation-550hz-shallow--10db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "very_high",
+        "reference_f0_hz": 550.0,
+        "snr_db": -10.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 0.5,
+        "harmonic_profile": "shallow",
+        "duration_s": 0.35,
+        "leading_silence_s": 0.0
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.0,
+            "end_s": 0.35,
+            "f0_hz": 550.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-evaluation-550hz-weak_fundamental-20db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "very_high",
+        "reference_f0_hz": 550.0,
+        "snr_db": 20.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 1.0,
+        "harmonic_profile": "weak_fundamental",
+        "duration_s": 0.9,
+        "leading_silence_s": 0.08
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.08,
+            "end_s": 0.98,
+            "f0_hz": 550.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-evaluation-550hz-weak_fundamental-0db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "very_high",
+        "reference_f0_hz": 550.0,
+        "snr_db": 0.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 1.0,
+        "harmonic_profile": "weak_fundamental",
+        "duration_s": 0.35,
+        "leading_silence_s": 0.08
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.08,
+            "end_s": 0.43,
+            "f0_hz": 550.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-evaluation-550hz-weak_fundamental--10db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "very_high",
+        "reference_f0_hz": 550.0,
+        "snr_db": -10.0,
+        "device": "synthetic_flat",
+        "spectral_tilt": 1.0,
+        "harmonic_profile": "weak_fundamental",
+        "duration_s": 0.65,
+        "leading_silence_s": 0.08
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.08,
+            "end_s": 0.73,
+            "f0_hz": 550.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator fundamental."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-transition-0-gradual",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "transition",
+        "snr_db": 10.0,
+        "device": "synthetic_flat",
+        "transition": "gradual",
+        "duration_s": 0.9
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.0,
+            "end_s": 0.9,
+            "f0_start_hz": 140.0,
+            "f0_end_hz": 220.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator trajectory."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "development",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "stage41-pitch-transition-1-abrupt",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "transition",
+        "snr_db": 10.0,
+        "device": "synthetic_flat",
+        "transition": "abrupt",
+        "duration_s": 0.9
+      },
+      "reference_annotations": {
+        "segments": [
+          {
+            "start_s": 0.0,
+            "end_s": 0.45,
+            "f0_hz": 220.0,
+            "voiced": true
+          },
+          {
+            "start_s": 0.45,
+            "end_s": 0.9,
+            "f0_hz": 440.0,
+            "voiced": true
+          }
+        ],
+        "annotation_method": "Exact synthetic oscillator trajectory."
+      },
+      "available_ground_truth_measurements": [
+        "segments",
+        "annotation_method"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "unvoiced-noise--35dbfs",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "unvoiced",
+        "noise_dbfs": -35,
+        "device": "synthetic_flat"
+      },
+      "reference_annotations": {
+        "f0_hz": null,
+        "voiced": false
+      },
+      "available_ground_truth_measurements": [
+        "f0_hz",
+        "voiced"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "unvoiced-noise--20dbfs",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "unvoiced",
+        "noise_dbfs": -20,
+        "device": "synthetic_flat"
+      },
+      "reference_annotations": {
+        "f0_hz": null,
+        "voiced": false
+      },
+      "available_ground_truth_measurements": [
+        "f0_hz",
+        "voiced"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "unvoiced-noise--10dbfs",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "f0_range": "unvoiced",
+        "noise_dbfs": -10,
+        "device": "synthetic_flat"
+      },
+      "reference_annotations": {
+        "f0_hz": null,
+        "voiced": false
+      },
+      "available_ground_truth_measurements": [
+        "f0_hz",
+        "voiced"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "pitch"
+    },
+    {
+      "recording_id": "formant-a-100hz-20db-flat",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/a/",
+        "f0_hz": 100,
+        "f0_range": "low",
+        "snr_db": 20,
+        "device": "simulated_flat"
+      },
+      "reference_annotations": {
+        "vowel": "/a/",
+        "formants_hz": [
+          700.0,
+          1200.0,
+          2600.0
+        ],
+        "bandwidths_hz": [
+          80.0,
+          100.0,
+          150.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "development",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "formant-a-100hz-20db-lowpass_4khz",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/a/",
+        "f0_hz": 100,
+        "f0_range": "low",
+        "snr_db": 20,
+        "device": "simulated_lowpass_4khz"
+      },
+      "reference_annotations": {
+        "vowel": "/a/",
+        "formants_hz": [
+          700.0,
+          1200.0,
+          2600.0
+        ],
+        "bandwidths_hz": [
+          80.0,
+          100.0,
+          150.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "development",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "formant-a-100hz-0db-flat",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/a/",
+        "f0_hz": 100,
+        "f0_range": "low",
+        "snr_db": 0,
+        "device": "simulated_flat"
+      },
+      "reference_annotations": {
+        "vowel": "/a/",
+        "formants_hz": [
+          700.0,
+          1200.0,
+          2600.0
+        ],
+        "bandwidths_hz": [
+          80.0,
+          100.0,
+          150.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "development",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "formant-a-100hz-0db-lowpass_4khz",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/a/",
+        "f0_hz": 100,
+        "f0_range": "low",
+        "snr_db": 0,
+        "device": "simulated_lowpass_4khz"
+      },
+      "reference_annotations": {
+        "vowel": "/a/",
+        "formants_hz": [
+          700.0,
+          1200.0,
+          2600.0
+        ],
+        "bandwidths_hz": [
+          80.0,
+          100.0,
+          150.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "development",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "formant-a-100hz--10db-flat",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/a/",
+        "f0_hz": 100,
+        "f0_range": "low",
+        "snr_db": -10,
+        "device": "simulated_flat"
+      },
+      "reference_annotations": {
+        "vowel": "/a/",
+        "formants_hz": [
+          700.0,
+          1200.0,
+          2600.0
+        ],
+        "bandwidths_hz": [
+          80.0,
+          100.0,
+          150.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "development",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "formant-a-100hz--10db-lowpass_4khz",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/a/",
+        "f0_hz": 100,
+        "f0_range": "low",
+        "snr_db": -10,
+        "device": "simulated_lowpass_4khz"
+      },
+      "reference_annotations": {
+        "vowel": "/a/",
+        "formants_hz": [
+          700.0,
+          1200.0,
+          2600.0
+        ],
+        "bandwidths_hz": [
+          80.0,
+          100.0,
+          150.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "development",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "formant-a-220hz-20db-flat",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/a/",
+        "f0_hz": 220,
+        "f0_range": "typical",
+        "snr_db": 20,
+        "device": "simulated_flat"
+      },
+      "reference_annotations": {
+        "vowel": "/a/",
+        "formants_hz": [
+          700.0,
+          1200.0,
+          2600.0
+        ],
+        "bandwidths_hz": [
+          80.0,
+          100.0,
+          150.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "formant-a-220hz-20db-lowpass_4khz",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/a/",
+        "f0_hz": 220,
+        "f0_range": "typical",
+        "snr_db": 20,
+        "device": "simulated_lowpass_4khz"
+      },
+      "reference_annotations": {
+        "vowel": "/a/",
+        "formants_hz": [
+          700.0,
+          1200.0,
+          2600.0
+        ],
+        "bandwidths_hz": [
+          80.0,
+          100.0,
+          150.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "formant-a-220hz-0db-flat",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/a/",
+        "f0_hz": 220,
+        "f0_range": "typical",
+        "snr_db": 0,
+        "device": "simulated_flat"
+      },
+      "reference_annotations": {
+        "vowel": "/a/",
+        "formants_hz": [
+          700.0,
+          1200.0,
+          2600.0
+        ],
+        "bandwidths_hz": [
+          80.0,
+          100.0,
+          150.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "formant-a-220hz-0db-lowpass_4khz",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/a/",
+        "f0_hz": 220,
+        "f0_range": "typical",
+        "snr_db": 0,
+        "device": "simulated_lowpass_4khz"
+      },
+      "reference_annotations": {
+        "vowel": "/a/",
+        "formants_hz": [
+          700.0,
+          1200.0,
+          2600.0
+        ],
+        "bandwidths_hz": [
+          80.0,
+          100.0,
+          150.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "formant-a-220hz--10db-flat",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/a/",
+        "f0_hz": 220,
+        "f0_range": "typical",
+        "snr_db": -10,
+        "device": "simulated_flat"
+      },
+      "reference_annotations": {
+        "vowel": "/a/",
+        "formants_hz": [
+          700.0,
+          1200.0,
+          2600.0
+        ],
+        "bandwidths_hz": [
+          80.0,
+          100.0,
+          150.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "formant-a-220hz--10db-lowpass_4khz",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/a/",
+        "f0_hz": 220,
+        "f0_range": "typical",
+        "snr_db": -10,
+        "device": "simulated_lowpass_4khz"
+      },
+      "reference_annotations": {
+        "vowel": "/a/",
+        "formants_hz": [
+          700.0,
+          1200.0,
+          2600.0
+        ],
+        "bandwidths_hz": [
+          80.0,
+          100.0,
+          150.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "formant-a-350hz-20db-flat",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/a/",
+        "f0_hz": 350,
+        "f0_range": "high",
+        "snr_db": 20,
+        "device": "simulated_flat"
+      },
+      "reference_annotations": {
+        "vowel": "/a/",
+        "formants_hz": [
+          700.0,
+          1200.0,
+          2600.0
+        ],
+        "bandwidths_hz": [
+          80.0,
+          100.0,
+          150.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "formant-a-350hz-20db-lowpass_4khz",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/a/",
+        "f0_hz": 350,
+        "f0_range": "high",
+        "snr_db": 20,
+        "device": "simulated_lowpass_4khz"
+      },
+      "reference_annotations": {
+        "vowel": "/a/",
+        "formants_hz": [
+          700.0,
+          1200.0,
+          2600.0
+        ],
+        "bandwidths_hz": [
+          80.0,
+          100.0,
+          150.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "formant-a-350hz-0db-flat",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/a/",
+        "f0_hz": 350,
+        "f0_range": "high",
+        "snr_db": 0,
+        "device": "simulated_flat"
+      },
+      "reference_annotations": {
+        "vowel": "/a/",
+        "formants_hz": [
+          700.0,
+          1200.0,
+          2600.0
+        ],
+        "bandwidths_hz": [
+          80.0,
+          100.0,
+          150.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "formant-a-350hz-0db-lowpass_4khz",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/a/",
+        "f0_hz": 350,
+        "f0_range": "high",
+        "snr_db": 0,
+        "device": "simulated_lowpass_4khz"
+      },
+      "reference_annotations": {
+        "vowel": "/a/",
+        "formants_hz": [
+          700.0,
+          1200.0,
+          2600.0
+        ],
+        "bandwidths_hz": [
+          80.0,
+          100.0,
+          150.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "formant-a-350hz--10db-flat",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/a/",
+        "f0_hz": 350,
+        "f0_range": "high",
+        "snr_db": -10,
+        "device": "simulated_flat"
+      },
+      "reference_annotations": {
+        "vowel": "/a/",
+        "formants_hz": [
+          700.0,
+          1200.0,
+          2600.0
+        ],
+        "bandwidths_hz": [
+          80.0,
+          100.0,
+          150.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "formant-a-350hz--10db-lowpass_4khz",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/a/",
+        "f0_hz": 350,
+        "f0_range": "high",
+        "snr_db": -10,
+        "device": "simulated_lowpass_4khz"
+      },
+      "reference_annotations": {
+        "vowel": "/a/",
+        "formants_hz": [
+          700.0,
+          1200.0,
+          2600.0
+        ],
+        "bandwidths_hz": [
+          80.0,
+          100.0,
+          150.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "formant-i-100hz-20db-flat",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/i/",
+        "f0_hz": 100,
+        "f0_range": "low",
+        "snr_db": 20,
+        "device": "simulated_flat"
+      },
+      "reference_annotations": {
+        "vowel": "/i/",
+        "formants_hz": [
+          300.0,
+          2300.0,
+          3000.0
+        ],
+        "bandwidths_hz": [
+          70.0,
+          100.0,
+          150.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "development",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "formant-i-100hz-20db-lowpass_4khz",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/i/",
+        "f0_hz": 100,
+        "f0_range": "low",
+        "snr_db": 20,
+        "device": "simulated_lowpass_4khz"
+      },
+      "reference_annotations": {
+        "vowel": "/i/",
+        "formants_hz": [
+          300.0,
+          2300.0,
+          3000.0
+        ],
+        "bandwidths_hz": [
+          70.0,
+          100.0,
+          150.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "development",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "formant-i-100hz-0db-flat",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/i/",
+        "f0_hz": 100,
+        "f0_range": "low",
+        "snr_db": 0,
+        "device": "simulated_flat"
+      },
+      "reference_annotations": {
+        "vowel": "/i/",
+        "formants_hz": [
+          300.0,
+          2300.0,
+          3000.0
+        ],
+        "bandwidths_hz": [
+          70.0,
+          100.0,
+          150.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "development",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "formant-i-100hz-0db-lowpass_4khz",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/i/",
+        "f0_hz": 100,
+        "f0_range": "low",
+        "snr_db": 0,
+        "device": "simulated_lowpass_4khz"
+      },
+      "reference_annotations": {
+        "vowel": "/i/",
+        "formants_hz": [
+          300.0,
+          2300.0,
+          3000.0
+        ],
+        "bandwidths_hz": [
+          70.0,
+          100.0,
+          150.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "development",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "formant-i-100hz--10db-flat",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/i/",
+        "f0_hz": 100,
+        "f0_range": "low",
+        "snr_db": -10,
+        "device": "simulated_flat"
+      },
+      "reference_annotations": {
+        "vowel": "/i/",
+        "formants_hz": [
+          300.0,
+          2300.0,
+          3000.0
+        ],
+        "bandwidths_hz": [
+          70.0,
+          100.0,
+          150.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "development",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "formant-i-100hz--10db-lowpass_4khz",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/i/",
+        "f0_hz": 100,
+        "f0_range": "low",
+        "snr_db": -10,
+        "device": "simulated_lowpass_4khz"
+      },
+      "reference_annotations": {
+        "vowel": "/i/",
+        "formants_hz": [
+          300.0,
+          2300.0,
+          3000.0
+        ],
+        "bandwidths_hz": [
+          70.0,
+          100.0,
+          150.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "development",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "formant-i-220hz-20db-flat",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/i/",
+        "f0_hz": 220,
+        "f0_range": "typical",
+        "snr_db": 20,
+        "device": "simulated_flat"
+      },
+      "reference_annotations": {
+        "vowel": "/i/",
+        "formants_hz": [
+          300.0,
+          2300.0,
+          3000.0
+        ],
+        "bandwidths_hz": [
+          70.0,
+          100.0,
+          150.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "formant-i-220hz-20db-lowpass_4khz",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/i/",
+        "f0_hz": 220,
+        "f0_range": "typical",
+        "snr_db": 20,
+        "device": "simulated_lowpass_4khz"
+      },
+      "reference_annotations": {
+        "vowel": "/i/",
+        "formants_hz": [
+          300.0,
+          2300.0,
+          3000.0
+        ],
+        "bandwidths_hz": [
+          70.0,
+          100.0,
+          150.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "formant-i-220hz-0db-flat",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/i/",
+        "f0_hz": 220,
+        "f0_range": "typical",
+        "snr_db": 0,
+        "device": "simulated_flat"
+      },
+      "reference_annotations": {
+        "vowel": "/i/",
+        "formants_hz": [
+          300.0,
+          2300.0,
+          3000.0
+        ],
+        "bandwidths_hz": [
+          70.0,
+          100.0,
+          150.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "formant-i-220hz-0db-lowpass_4khz",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/i/",
+        "f0_hz": 220,
+        "f0_range": "typical",
+        "snr_db": 0,
+        "device": "simulated_lowpass_4khz"
+      },
+      "reference_annotations": {
+        "vowel": "/i/",
+        "formants_hz": [
+          300.0,
+          2300.0,
+          3000.0
+        ],
+        "bandwidths_hz": [
+          70.0,
+          100.0,
+          150.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "formant-i-220hz--10db-flat",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/i/",
+        "f0_hz": 220,
+        "f0_range": "typical",
+        "snr_db": -10,
+        "device": "simulated_flat"
+      },
+      "reference_annotations": {
+        "vowel": "/i/",
+        "formants_hz": [
+          300.0,
+          2300.0,
+          3000.0
+        ],
+        "bandwidths_hz": [
+          70.0,
+          100.0,
+          150.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "formant-i-220hz--10db-lowpass_4khz",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/i/",
+        "f0_hz": 220,
+        "f0_range": "typical",
+        "snr_db": -10,
+        "device": "simulated_lowpass_4khz"
+      },
+      "reference_annotations": {
+        "vowel": "/i/",
+        "formants_hz": [
+          300.0,
+          2300.0,
+          3000.0
+        ],
+        "bandwidths_hz": [
+          70.0,
+          100.0,
+          150.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "formant-i-350hz-20db-flat",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/i/",
+        "f0_hz": 350,
+        "f0_range": "high",
+        "snr_db": 20,
+        "device": "simulated_flat"
+      },
+      "reference_annotations": {
+        "vowel": "/i/",
+        "formants_hz": [
+          300.0,
+          2300.0,
+          3000.0
+        ],
+        "bandwidths_hz": [
+          70.0,
+          100.0,
+          150.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "formant-i-350hz-20db-lowpass_4khz",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/i/",
+        "f0_hz": 350,
+        "f0_range": "high",
+        "snr_db": 20,
+        "device": "simulated_lowpass_4khz"
+      },
+      "reference_annotations": {
+        "vowel": "/i/",
+        "formants_hz": [
+          300.0,
+          2300.0,
+          3000.0
+        ],
+        "bandwidths_hz": [
+          70.0,
+          100.0,
+          150.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "formant-i-350hz-0db-flat",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/i/",
+        "f0_hz": 350,
+        "f0_range": "high",
+        "snr_db": 0,
+        "device": "simulated_flat"
+      },
+      "reference_annotations": {
+        "vowel": "/i/",
+        "formants_hz": [
+          300.0,
+          2300.0,
+          3000.0
+        ],
+        "bandwidths_hz": [
+          70.0,
+          100.0,
+          150.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "formant-i-350hz-0db-lowpass_4khz",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/i/",
+        "f0_hz": 350,
+        "f0_range": "high",
+        "snr_db": 0,
+        "device": "simulated_lowpass_4khz"
+      },
+      "reference_annotations": {
+        "vowel": "/i/",
+        "formants_hz": [
+          300.0,
+          2300.0,
+          3000.0
+        ],
+        "bandwidths_hz": [
+          70.0,
+          100.0,
+          150.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "formant-i-350hz--10db-flat",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/i/",
+        "f0_hz": 350,
+        "f0_range": "high",
+        "snr_db": -10,
+        "device": "simulated_flat"
+      },
+      "reference_annotations": {
+        "vowel": "/i/",
+        "formants_hz": [
+          300.0,
+          2300.0,
+          3000.0
+        ],
+        "bandwidths_hz": [
+          70.0,
+          100.0,
+          150.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "formant-i-350hz--10db-lowpass_4khz",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/i/",
+        "f0_hz": 350,
+        "f0_range": "high",
+        "snr_db": -10,
+        "device": "simulated_lowpass_4khz"
+      },
+      "reference_annotations": {
+        "vowel": "/i/",
+        "formants_hz": [
+          300.0,
+          2300.0,
+          3000.0
+        ],
+        "bandwidths_hz": [
+          70.0,
+          100.0,
+          150.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "formant-u-100hz-20db-flat",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/u/",
+        "f0_hz": 100,
+        "f0_range": "low",
+        "snr_db": 20,
+        "device": "simulated_flat"
+      },
+      "reference_annotations": {
+        "vowel": "/u/",
+        "formants_hz": [
+          350.0,
+          900.0,
+          2200.0
+        ],
+        "bandwidths_hz": [
+          70.0,
+          90.0,
+          140.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "development",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "formant-u-100hz-20db-lowpass_4khz",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/u/",
+        "f0_hz": 100,
+        "f0_range": "low",
+        "snr_db": 20,
+        "device": "simulated_lowpass_4khz"
+      },
+      "reference_annotations": {
+        "vowel": "/u/",
+        "formants_hz": [
+          350.0,
+          900.0,
+          2200.0
+        ],
+        "bandwidths_hz": [
+          70.0,
+          90.0,
+          140.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "development",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "formant-u-100hz-0db-flat",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/u/",
+        "f0_hz": 100,
+        "f0_range": "low",
+        "snr_db": 0,
+        "device": "simulated_flat"
+      },
+      "reference_annotations": {
+        "vowel": "/u/",
+        "formants_hz": [
+          350.0,
+          900.0,
+          2200.0
+        ],
+        "bandwidths_hz": [
+          70.0,
+          90.0,
+          140.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "development",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "formant-u-100hz-0db-lowpass_4khz",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/u/",
+        "f0_hz": 100,
+        "f0_range": "low",
+        "snr_db": 0,
+        "device": "simulated_lowpass_4khz"
+      },
+      "reference_annotations": {
+        "vowel": "/u/",
+        "formants_hz": [
+          350.0,
+          900.0,
+          2200.0
+        ],
+        "bandwidths_hz": [
+          70.0,
+          90.0,
+          140.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "development",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "formant-u-100hz--10db-flat",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/u/",
+        "f0_hz": 100,
+        "f0_range": "low",
+        "snr_db": -10,
+        "device": "simulated_flat"
+      },
+      "reference_annotations": {
+        "vowel": "/u/",
+        "formants_hz": [
+          350.0,
+          900.0,
+          2200.0
+        ],
+        "bandwidths_hz": [
+          70.0,
+          90.0,
+          140.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "development",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "formant-u-100hz--10db-lowpass_4khz",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/u/",
+        "f0_hz": 100,
+        "f0_range": "low",
+        "snr_db": -10,
+        "device": "simulated_lowpass_4khz"
+      },
+      "reference_annotations": {
+        "vowel": "/u/",
+        "formants_hz": [
+          350.0,
+          900.0,
+          2200.0
+        ],
+        "bandwidths_hz": [
+          70.0,
+          90.0,
+          140.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "development",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "formant-u-220hz-20db-flat",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/u/",
+        "f0_hz": 220,
+        "f0_range": "typical",
+        "snr_db": 20,
+        "device": "simulated_flat"
+      },
+      "reference_annotations": {
+        "vowel": "/u/",
+        "formants_hz": [
+          350.0,
+          900.0,
+          2200.0
+        ],
+        "bandwidths_hz": [
+          70.0,
+          90.0,
+          140.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "formant-u-220hz-20db-lowpass_4khz",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/u/",
+        "f0_hz": 220,
+        "f0_range": "typical",
+        "snr_db": 20,
+        "device": "simulated_lowpass_4khz"
+      },
+      "reference_annotations": {
+        "vowel": "/u/",
+        "formants_hz": [
+          350.0,
+          900.0,
+          2200.0
+        ],
+        "bandwidths_hz": [
+          70.0,
+          90.0,
+          140.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "formant-u-220hz-0db-flat",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/u/",
+        "f0_hz": 220,
+        "f0_range": "typical",
+        "snr_db": 0,
+        "device": "simulated_flat"
+      },
+      "reference_annotations": {
+        "vowel": "/u/",
+        "formants_hz": [
+          350.0,
+          900.0,
+          2200.0
+        ],
+        "bandwidths_hz": [
+          70.0,
+          90.0,
+          140.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "formant-u-220hz-0db-lowpass_4khz",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/u/",
+        "f0_hz": 220,
+        "f0_range": "typical",
+        "snr_db": 0,
+        "device": "simulated_lowpass_4khz"
+      },
+      "reference_annotations": {
+        "vowel": "/u/",
+        "formants_hz": [
+          350.0,
+          900.0,
+          2200.0
+        ],
+        "bandwidths_hz": [
+          70.0,
+          90.0,
+          140.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "formant-u-220hz--10db-flat",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/u/",
+        "f0_hz": 220,
+        "f0_range": "typical",
+        "snr_db": -10,
+        "device": "simulated_flat"
+      },
+      "reference_annotations": {
+        "vowel": "/u/",
+        "formants_hz": [
+          350.0,
+          900.0,
+          2200.0
+        ],
+        "bandwidths_hz": [
+          70.0,
+          90.0,
+          140.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "formant-u-220hz--10db-lowpass_4khz",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/u/",
+        "f0_hz": 220,
+        "f0_range": "typical",
+        "snr_db": -10,
+        "device": "simulated_lowpass_4khz"
+      },
+      "reference_annotations": {
+        "vowel": "/u/",
+        "formants_hz": [
+          350.0,
+          900.0,
+          2200.0
+        ],
+        "bandwidths_hz": [
+          70.0,
+          90.0,
+          140.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "formant-u-350hz-20db-flat",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/u/",
+        "f0_hz": 350,
+        "f0_range": "high",
+        "snr_db": 20,
+        "device": "simulated_flat"
+      },
+      "reference_annotations": {
+        "vowel": "/u/",
+        "formants_hz": [
+          350.0,
+          900.0,
+          2200.0
+        ],
+        "bandwidths_hz": [
+          70.0,
+          90.0,
+          140.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "formant-u-350hz-20db-lowpass_4khz",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/u/",
+        "f0_hz": 350,
+        "f0_range": "high",
+        "snr_db": 20,
+        "device": "simulated_lowpass_4khz"
+      },
+      "reference_annotations": {
+        "vowel": "/u/",
+        "formants_hz": [
+          350.0,
+          900.0,
+          2200.0
+        ],
+        "bandwidths_hz": [
+          70.0,
+          90.0,
+          140.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "formant-u-350hz-0db-flat",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/u/",
+        "f0_hz": 350,
+        "f0_range": "high",
+        "snr_db": 0,
+        "device": "simulated_flat"
+      },
+      "reference_annotations": {
+        "vowel": "/u/",
+        "formants_hz": [
+          350.0,
+          900.0,
+          2200.0
+        ],
+        "bandwidths_hz": [
+          70.0,
+          90.0,
+          140.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "formant-u-350hz-0db-lowpass_4khz",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/u/",
+        "f0_hz": 350,
+        "f0_range": "high",
+        "snr_db": 0,
+        "device": "simulated_lowpass_4khz"
+      },
+      "reference_annotations": {
+        "vowel": "/u/",
+        "formants_hz": [
+          350.0,
+          900.0,
+          2200.0
+        ],
+        "bandwidths_hz": [
+          70.0,
+          90.0,
+          140.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "formant-u-350hz--10db-flat",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/u/",
+        "f0_hz": 350,
+        "f0_range": "high",
+        "snr_db": -10,
+        "device": "simulated_flat"
+      },
+      "reference_annotations": {
+        "vowel": "/u/",
+        "formants_hz": [
+          350.0,
+          900.0,
+          2200.0
+        ],
+        "bandwidths_hz": [
+          70.0,
+          90.0,
+          140.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "formant-u-350hz--10db-lowpass_4khz",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/u/",
+        "f0_hz": 350,
+        "f0_range": "high",
+        "snr_db": -10,
+        "device": "simulated_lowpass_4khz"
+      },
+      "reference_annotations": {
+        "vowel": "/u/",
+        "formants_hz": [
+          350.0,
+          900.0,
+          2200.0
+        ],
+        "bandwidths_hz": [
+          70.0,
+          90.0,
+          140.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "stage41-formant-a-160hz-bw0.7-10db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/a/",
+        "f0_hz": 160.0,
+        "f0_range": "typical",
+        "snr_db": 10.0,
+        "device": "simulated_flat",
+        "bandwidth_scale": 0.7
+      },
+      "reference_annotations": {
+        "vowel": "/a/",
+        "formants_hz": [
+          700.0,
+          1200.0,
+          2600.0
+        ],
+        "bandwidths_hz": [
+          56.0,
+          70.0,
+          105.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "development",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "stage41-formant-a-160hz-bw0.7-0db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/a/",
+        "f0_hz": 160.0,
+        "f0_range": "typical",
+        "snr_db": 0.0,
+        "device": "simulated_flat",
+        "bandwidth_scale": 0.7
+      },
+      "reference_annotations": {
+        "vowel": "/a/",
+        "formants_hz": [
+          700.0,
+          1200.0,
+          2600.0
+        ],
+        "bandwidths_hz": [
+          56.0,
+          70.0,
+          105.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "development",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "stage41-formant-a-160hz-bw1.3-10db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/a/",
+        "f0_hz": 160.0,
+        "f0_range": "typical",
+        "snr_db": 10.0,
+        "device": "simulated_flat",
+        "bandwidth_scale": 1.3
+      },
+      "reference_annotations": {
+        "vowel": "/a/",
+        "formants_hz": [
+          700.0,
+          1200.0,
+          2600.0
+        ],
+        "bandwidths_hz": [
+          104.0,
+          130.0,
+          195.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "development",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "stage41-formant-a-160hz-bw1.3-0db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/a/",
+        "f0_hz": 160.0,
+        "f0_range": "typical",
+        "snr_db": 0.0,
+        "device": "simulated_flat",
+        "bandwidth_scale": 1.3
+      },
+      "reference_annotations": {
+        "vowel": "/a/",
+        "formants_hz": [
+          700.0,
+          1200.0,
+          2600.0
+        ],
+        "bandwidths_hz": [
+          104.0,
+          130.0,
+          195.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "development",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "stage41-formant-i-160hz-bw0.7-10db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/i/",
+        "f0_hz": 160.0,
+        "f0_range": "typical",
+        "snr_db": 10.0,
+        "device": "simulated_flat",
+        "bandwidth_scale": 0.7
+      },
+      "reference_annotations": {
+        "vowel": "/i/",
+        "formants_hz": [
+          300.0,
+          2300.0,
+          3000.0
+        ],
+        "bandwidths_hz": [
+          49.0,
+          70.0,
+          105.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "development",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "stage41-formant-i-160hz-bw0.7-0db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/i/",
+        "f0_hz": 160.0,
+        "f0_range": "typical",
+        "snr_db": 0.0,
+        "device": "simulated_flat",
+        "bandwidth_scale": 0.7
+      },
+      "reference_annotations": {
+        "vowel": "/i/",
+        "formants_hz": [
+          300.0,
+          2300.0,
+          3000.0
+        ],
+        "bandwidths_hz": [
+          49.0,
+          70.0,
+          105.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "development",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "stage41-formant-i-160hz-bw1.3-10db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/i/",
+        "f0_hz": 160.0,
+        "f0_range": "typical",
+        "snr_db": 10.0,
+        "device": "simulated_flat",
+        "bandwidth_scale": 1.3
+      },
+      "reference_annotations": {
+        "vowel": "/i/",
+        "formants_hz": [
+          300.0,
+          2300.0,
+          3000.0
+        ],
+        "bandwidths_hz": [
+          91.0,
+          130.0,
+          195.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "development",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "stage41-formant-i-160hz-bw1.3-0db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/i/",
+        "f0_hz": 160.0,
+        "f0_range": "typical",
+        "snr_db": 0.0,
+        "device": "simulated_flat",
+        "bandwidth_scale": 1.3
+      },
+      "reference_annotations": {
+        "vowel": "/i/",
+        "formants_hz": [
+          300.0,
+          2300.0,
+          3000.0
+        ],
+        "bandwidths_hz": [
+          91.0,
+          130.0,
+          195.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "development",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "stage41-formant-u-160hz-bw0.7-10db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/u/",
+        "f0_hz": 160.0,
+        "f0_range": "typical",
+        "snr_db": 10.0,
+        "device": "simulated_flat",
+        "bandwidth_scale": 0.7
+      },
+      "reference_annotations": {
+        "vowel": "/u/",
+        "formants_hz": [
+          350.0,
+          900.0,
+          2200.0
+        ],
+        "bandwidths_hz": [
+          49.0,
+          62.99999999999999,
+          98.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "development",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "stage41-formant-u-160hz-bw0.7-0db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/u/",
+        "f0_hz": 160.0,
+        "f0_range": "typical",
+        "snr_db": 0.0,
+        "device": "simulated_flat",
+        "bandwidth_scale": 0.7
+      },
+      "reference_annotations": {
+        "vowel": "/u/",
+        "formants_hz": [
+          350.0,
+          900.0,
+          2200.0
+        ],
+        "bandwidths_hz": [
+          49.0,
+          62.99999999999999,
+          98.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "development",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "stage41-formant-u-160hz-bw1.3-10db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/u/",
+        "f0_hz": 160.0,
+        "f0_range": "typical",
+        "snr_db": 10.0,
+        "device": "simulated_flat",
+        "bandwidth_scale": 1.3
+      },
+      "reference_annotations": {
+        "vowel": "/u/",
+        "formants_hz": [
+          350.0,
+          900.0,
+          2200.0
+        ],
+        "bandwidths_hz": [
+          91.0,
+          117.0,
+          182.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "development",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "stage41-formant-u-160hz-bw1.3-0db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/u/",
+        "f0_hz": 160.0,
+        "f0_range": "typical",
+        "snr_db": 0.0,
+        "device": "simulated_flat",
+        "bandwidth_scale": 1.3
+      },
+      "reference_annotations": {
+        "vowel": "/u/",
+        "formants_hz": [
+          350.0,
+          900.0,
+          2200.0
+        ],
+        "bandwidths_hz": [
+          91.0,
+          117.0,
+          182.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "development",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "stage41-formant-a-300hz-bw0.7-10db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/a/",
+        "f0_hz": 300.0,
+        "f0_range": "high",
+        "snr_db": 10.0,
+        "device": "simulated_flat",
+        "bandwidth_scale": 0.7
+      },
+      "reference_annotations": {
+        "vowel": "/a/",
+        "formants_hz": [
+          700.0,
+          1200.0,
+          2600.0
+        ],
+        "bandwidths_hz": [
+          56.0,
+          70.0,
+          105.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "stage41-formant-a-300hz-bw0.7-0db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/a/",
+        "f0_hz": 300.0,
+        "f0_range": "high",
+        "snr_db": 0.0,
+        "device": "simulated_flat",
+        "bandwidth_scale": 0.7
+      },
+      "reference_annotations": {
+        "vowel": "/a/",
+        "formants_hz": [
+          700.0,
+          1200.0,
+          2600.0
+        ],
+        "bandwidths_hz": [
+          56.0,
+          70.0,
+          105.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "stage41-formant-a-300hz-bw1.3-10db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/a/",
+        "f0_hz": 300.0,
+        "f0_range": "high",
+        "snr_db": 10.0,
+        "device": "simulated_flat",
+        "bandwidth_scale": 1.3
+      },
+      "reference_annotations": {
+        "vowel": "/a/",
+        "formants_hz": [
+          700.0,
+          1200.0,
+          2600.0
+        ],
+        "bandwidths_hz": [
+          104.0,
+          130.0,
+          195.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "stage41-formant-a-300hz-bw1.3-0db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/a/",
+        "f0_hz": 300.0,
+        "f0_range": "high",
+        "snr_db": 0.0,
+        "device": "simulated_flat",
+        "bandwidth_scale": 1.3
+      },
+      "reference_annotations": {
+        "vowel": "/a/",
+        "formants_hz": [
+          700.0,
+          1200.0,
+          2600.0
+        ],
+        "bandwidths_hz": [
+          104.0,
+          130.0,
+          195.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "stage41-formant-i-300hz-bw0.7-10db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/i/",
+        "f0_hz": 300.0,
+        "f0_range": "high",
+        "snr_db": 10.0,
+        "device": "simulated_flat",
+        "bandwidth_scale": 0.7
+      },
+      "reference_annotations": {
+        "vowel": "/i/",
+        "formants_hz": [
+          300.0,
+          2300.0,
+          3000.0
+        ],
+        "bandwidths_hz": [
+          49.0,
+          70.0,
+          105.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "stage41-formant-i-300hz-bw0.7-0db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/i/",
+        "f0_hz": 300.0,
+        "f0_range": "high",
+        "snr_db": 0.0,
+        "device": "simulated_flat",
+        "bandwidth_scale": 0.7
+      },
+      "reference_annotations": {
+        "vowel": "/i/",
+        "formants_hz": [
+          300.0,
+          2300.0,
+          3000.0
+        ],
+        "bandwidths_hz": [
+          49.0,
+          70.0,
+          105.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "stage41-formant-i-300hz-bw1.3-10db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/i/",
+        "f0_hz": 300.0,
+        "f0_range": "high",
+        "snr_db": 10.0,
+        "device": "simulated_flat",
+        "bandwidth_scale": 1.3
+      },
+      "reference_annotations": {
+        "vowel": "/i/",
+        "formants_hz": [
+          300.0,
+          2300.0,
+          3000.0
+        ],
+        "bandwidths_hz": [
+          91.0,
+          130.0,
+          195.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "stage41-formant-i-300hz-bw1.3-0db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/i/",
+        "f0_hz": 300.0,
+        "f0_range": "high",
+        "snr_db": 0.0,
+        "device": "simulated_flat",
+        "bandwidth_scale": 1.3
+      },
+      "reference_annotations": {
+        "vowel": "/i/",
+        "formants_hz": [
+          300.0,
+          2300.0,
+          3000.0
+        ],
+        "bandwidths_hz": [
+          91.0,
+          130.0,
+          195.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "stage41-formant-u-300hz-bw0.7-10db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/u/",
+        "f0_hz": 300.0,
+        "f0_range": "high",
+        "snr_db": 10.0,
+        "device": "simulated_flat",
+        "bandwidth_scale": 0.7
+      },
+      "reference_annotations": {
+        "vowel": "/u/",
+        "formants_hz": [
+          350.0,
+          900.0,
+          2200.0
+        ],
+        "bandwidths_hz": [
+          49.0,
+          62.99999999999999,
+          98.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "stage41-formant-u-300hz-bw0.7-0db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/u/",
+        "f0_hz": 300.0,
+        "f0_range": "high",
+        "snr_db": 0.0,
+        "device": "simulated_flat",
+        "bandwidth_scale": 0.7
+      },
+      "reference_annotations": {
+        "vowel": "/u/",
+        "formants_hz": [
+          350.0,
+          900.0,
+          2200.0
+        ],
+        "bandwidths_hz": [
+          49.0,
+          62.99999999999999,
+          98.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "stage41-formant-u-300hz-bw1.3-10db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/u/",
+        "f0_hz": 300.0,
+        "f0_range": "high",
+        "snr_db": 10.0,
+        "device": "simulated_flat",
+        "bandwidth_scale": 1.3
+      },
+      "reference_annotations": {
+        "vowel": "/u/",
+        "formants_hz": [
+          350.0,
+          900.0,
+          2200.0
+        ],
+        "bandwidths_hz": [
+          91.0,
+          117.0,
+          182.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "stage41-formant-u-300hz-bw1.3-0db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/u/",
+        "f0_hz": 300.0,
+        "f0_range": "high",
+        "snr_db": 0.0,
+        "device": "simulated_flat",
+        "bandwidth_scale": 1.3
+      },
+      "reference_annotations": {
+        "vowel": "/u/",
+        "formants_hz": [
+          350.0,
+          900.0,
+          2200.0
+        ],
+        "bandwidths_hz": [
+          91.0,
+          117.0,
+          182.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "stage41-formant-a-440hz-bw0.7-10db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/a/",
+        "f0_hz": 440.0,
+        "f0_range": "high",
+        "snr_db": 10.0,
+        "device": "simulated_flat",
+        "bandwidth_scale": 0.7
+      },
+      "reference_annotations": {
+        "vowel": "/a/",
+        "formants_hz": [
+          700.0,
+          1200.0,
+          2600.0
+        ],
+        "bandwidths_hz": [
+          56.0,
+          70.0,
+          105.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "stage41-formant-a-440hz-bw0.7-0db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/a/",
+        "f0_hz": 440.0,
+        "f0_range": "high",
+        "snr_db": 0.0,
+        "device": "simulated_flat",
+        "bandwidth_scale": 0.7
+      },
+      "reference_annotations": {
+        "vowel": "/a/",
+        "formants_hz": [
+          700.0,
+          1200.0,
+          2600.0
+        ],
+        "bandwidths_hz": [
+          56.0,
+          70.0,
+          105.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "stage41-formant-a-440hz-bw1.3-10db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/a/",
+        "f0_hz": 440.0,
+        "f0_range": "high",
+        "snr_db": 10.0,
+        "device": "simulated_flat",
+        "bandwidth_scale": 1.3
+      },
+      "reference_annotations": {
+        "vowel": "/a/",
+        "formants_hz": [
+          700.0,
+          1200.0,
+          2600.0
+        ],
+        "bandwidths_hz": [
+          104.0,
+          130.0,
+          195.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "stage41-formant-a-440hz-bw1.3-0db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/a/",
+        "f0_hz": 440.0,
+        "f0_range": "high",
+        "snr_db": 0.0,
+        "device": "simulated_flat",
+        "bandwidth_scale": 1.3
+      },
+      "reference_annotations": {
+        "vowel": "/a/",
+        "formants_hz": [
+          700.0,
+          1200.0,
+          2600.0
+        ],
+        "bandwidths_hz": [
+          104.0,
+          130.0,
+          195.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "stage41-formant-i-440hz-bw0.7-10db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/i/",
+        "f0_hz": 440.0,
+        "f0_range": "high",
+        "snr_db": 10.0,
+        "device": "simulated_flat",
+        "bandwidth_scale": 0.7
+      },
+      "reference_annotations": {
+        "vowel": "/i/",
+        "formants_hz": [
+          300.0,
+          2300.0,
+          3000.0
+        ],
+        "bandwidths_hz": [
+          49.0,
+          70.0,
+          105.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "stage41-formant-i-440hz-bw0.7-0db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/i/",
+        "f0_hz": 440.0,
+        "f0_range": "high",
+        "snr_db": 0.0,
+        "device": "simulated_flat",
+        "bandwidth_scale": 0.7
+      },
+      "reference_annotations": {
+        "vowel": "/i/",
+        "formants_hz": [
+          300.0,
+          2300.0,
+          3000.0
+        ],
+        "bandwidths_hz": [
+          49.0,
+          70.0,
+          105.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "stage41-formant-i-440hz-bw1.3-10db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/i/",
+        "f0_hz": 440.0,
+        "f0_range": "high",
+        "snr_db": 10.0,
+        "device": "simulated_flat",
+        "bandwidth_scale": 1.3
+      },
+      "reference_annotations": {
+        "vowel": "/i/",
+        "formants_hz": [
+          300.0,
+          2300.0,
+          3000.0
+        ],
+        "bandwidths_hz": [
+          91.0,
+          130.0,
+          195.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "stage41-formant-i-440hz-bw1.3-0db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/i/",
+        "f0_hz": 440.0,
+        "f0_range": "high",
+        "snr_db": 0.0,
+        "device": "simulated_flat",
+        "bandwidth_scale": 1.3
+      },
+      "reference_annotations": {
+        "vowel": "/i/",
+        "formants_hz": [
+          300.0,
+          2300.0,
+          3000.0
+        ],
+        "bandwidths_hz": [
+          91.0,
+          130.0,
+          195.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "stage41-formant-u-440hz-bw0.7-10db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/u/",
+        "f0_hz": 440.0,
+        "f0_range": "high",
+        "snr_db": 10.0,
+        "device": "simulated_flat",
+        "bandwidth_scale": 0.7
+      },
+      "reference_annotations": {
+        "vowel": "/u/",
+        "formants_hz": [
+          350.0,
+          900.0,
+          2200.0
+        ],
+        "bandwidths_hz": [
+          49.0,
+          62.99999999999999,
+          98.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "stage41-formant-u-440hz-bw0.7-0db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/u/",
+        "f0_hz": 440.0,
+        "f0_range": "high",
+        "snr_db": 0.0,
+        "device": "simulated_flat",
+        "bandwidth_scale": 0.7
+      },
+      "reference_annotations": {
+        "vowel": "/u/",
+        "formants_hz": [
+          350.0,
+          900.0,
+          2200.0
+        ],
+        "bandwidths_hz": [
+          49.0,
+          62.99999999999999,
+          98.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "stage41-formant-u-440hz-bw1.3-10db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/u/",
+        "f0_hz": 440.0,
+        "f0_range": "high",
+        "snr_db": 10.0,
+        "device": "simulated_flat",
+        "bandwidth_scale": 1.3
+      },
+      "reference_annotations": {
+        "vowel": "/u/",
+        "formants_hz": [
+          350.0,
+          900.0,
+          2200.0
+        ],
+        "bandwidths_hz": [
+          91.0,
+          117.0,
+          182.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    },
+    {
+      "recording_id": "stage41-formant-u-440hz-bw1.3-0db",
+      "data_origin": "synthetic",
+      "source": "VoiceTrain procedural signal generator",
+      "license": "Original procedurally generated signal; no third-party content.",
+      "recording_conditions": {
+        "vowel": "/u/",
+        "f0_hz": 440.0,
+        "f0_range": "high",
+        "snr_db": 0.0,
+        "device": "simulated_flat",
+        "bandwidth_scale": 1.3
+      },
+      "reference_annotations": {
+        "vowel": "/u/",
+        "formants_hz": [
+          350.0,
+          900.0,
+          2200.0
+        ],
+        "bandwidths_hz": [
+          91.0,
+          117.0,
+          182.0
+        ]
+      },
+      "available_ground_truth_measurements": [
+        "vowel",
+        "formants_hz",
+        "bandwidths_hz"
+      ],
+      "evaluation_split": "evaluation",
+      "kind": "formant"
+    }
+  ]
+}

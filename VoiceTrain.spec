@@ -1,6 +1,7 @@
 # -*- mode: python ; coding: utf-8 -*-
 import sys
 from pathlib import Path
+from PyInstaller.utils.hooks import collect_data_files
 
 
 root = Path(SPECPATH)
@@ -8,6 +9,23 @@ hiddenimports = [
     "pyaudio",
     "matplotlib.backends.backend_qt5agg",
     "PyQt5.sip",
+    "pyqtgraph",
+    "pyqtgraph.colormap",
+    "pyqtgraph.Qt",
+    "pyqtgraph.Qt.PyQt5",
+    "pyqtgraph.widgets.PlotWidget",
+    "pyqtgraph.graphicsItems",
+    "pyqtgraph.graphicsItems.ViewBox",
+    "pyqtgraph.graphicsItems.PlotItem",
+    "pyqtgraph.graphicsItems.PlotDataItem",
+    "pyqtgraph.graphicsItems.ImageItem",
+    "pyqtgraph.graphicsItems.ScatterPlotItem",
+    "pyqtgraph.graphicsItems.LinearRegionItem",
+    "pyqtgraph.graphicsItems.InfiniteLine",
+    "pyqtgraph.graphicsItems.LegendItem",
+    "pyqtgraph.graphicsItems.AxisItem",
+    "pyqtgraph.graphicsItems.TextItem",
+    "live_plots",
     "drills",
     "playback",
     "library",
@@ -19,6 +37,10 @@ hiddenimports = [
 ]
 
 datas = []
+try:
+    datas += collect_data_files("pyqtgraph", includes=["colors/maps/*"])
+except Exception:
+    pass
 icon_png = root / "assets" / "voicetrain.png"
 if icon_png.is_file():
     datas.append((str(icon_png), "assets"))

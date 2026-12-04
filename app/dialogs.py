@@ -64,6 +64,7 @@ if __package__:
         compute_relative_brightness,
         compute_voice_metrics,
         default_target_profile,
+        estimate_pitch_yin,
         extract_calibration_brightness_baseline,
         formant_reliability,
         hz_to_midi,
@@ -72,9 +73,12 @@ if __package__:
         midi_to_hz,
         periodicity_from_hnr,
         pitch_reliability,
+        recommended_formant_ceiling,
+        recommended_pitch_window_length,
         refine_pitch_candidate,
         save_target_profiles,
         validate_target_profile,
+        validate_vowel_triangle,
     )
     from .backup import export_backup, restore_backup, validate_backup
     from .platform_support import (
@@ -99,6 +103,7 @@ else:
         compute_relative_brightness,
         compute_voice_metrics,
         default_target_profile,
+        estimate_pitch_yin,
         extract_calibration_brightness_baseline,
         formant_reliability,
         hz_to_midi,
@@ -107,9 +112,12 @@ else:
         midi_to_hz,
         periodicity_from_hnr,
         pitch_reliability,
+        recommended_formant_ceiling,
+        recommended_pitch_window_length,
         refine_pitch_candidate,
         save_target_profiles,
         validate_target_profile,
+        validate_vowel_triangle,
     )
     from backup import export_backup, restore_backup, validate_backup
     from platform_support import (
@@ -185,14 +193,16 @@ RESERVED_THEME_NAMES = frozenset({"dark", "white", "pink", "custom", "light"})
 
 DEFAULT_SETTINGS = {
     "pitch_min": 65,
-    "pitch_max": 800,
+    "pitch_max": 450,
     "resonance_range": 30,
     "resonance_smoothing": 6,
+    "resonance_metric": "delta_f",
     "brightness_mode": BRIGHTNESS_MODE_VOICED,
     "brightness_min_hz": int(DEFAULT_BRIGHTNESS_MIN_HZ),
     "brightness_max_hz": int(DEFAULT_BRIGHTNESS_MAX_HZ),
-    "brightness_smoothing": 3,
+    "brightness_smoothing": 7,
     "brightness_graph_scale": "relative",
+    "brightness_ref_mode": "Ref: Speaking",
     "show_brightness_graph": True,
     "show_brightness_diagnostics": False,
     "weight_range": 10,
@@ -204,6 +214,7 @@ DEFAULT_SETTINGS = {
     "show_formants": True,
     "show_pitch": True,
     "show_2d": True,
+    "show_vowel_space": True,
     "show_meter": True,
     "show_weight_meter": True,
     "show_melody_meter": True,
@@ -345,7 +356,10 @@ CALIBRATION_STEPS = [
         "tag": "/a/",
         "title": "Step 1 of 4 — Vowel /a/ (\"ah\")",
         "purpose": "Open vowel reference",
-        "instruction": "Hold a relaxed, steady 'ah' (as in 'father') in your comfortable baseline voice.",
+        "instruction": (
+            "Hold a clear, wide-open, unrounded 'ah' (as in 'mama' or wide-open 'ah', "
+            "not rounded toward 'oh') in your comfortable baseline voice."
+        ),
         "duration_s": 2.5,
         "capture_formants": True,
     },
@@ -456,6 +470,23 @@ class CalibrationWizard(QDialog):
         self.instruction_label.setWordWrap(True)
         self.instruction_label.setStyleSheet("font-size: 13px; padding: 6px 0px;")
 
+        ceiling_row = QHBoxLayout()
+        ceiling_label = QLabel("Formant Ceiling:")
+        self.formant_ceiling_combo = QComboBox()
+        self.formant_ceiling_combo.addItem(
+            "Auto (Pitch-Aware: 5000 Hz < 165 Hz, else 5500 Hz)", None
+        )
+        self.formant_ceiling_combo.addItem("4500 Hz (Very deep voice)", 4500)
+        self.formant_ceiling_combo.addItem("5000 Hz (Deeper / longer vocal tract)", 5000)
+        self.formant_ceiling_combo.addItem("5500 Hz (Higher / shorter vocal tract)", 5500)
+        self.formant_ceiling_combo.addItem("6000 Hz (Very high voice)", 6000)
+        self.formant_ceiling_combo.setToolTip(
+            "Upper Praat Burg frequency limit during vowel calibration. "
+            "Auto picks 5000 Hz when median pitch < 165 Hz and 5500 Hz otherwise."
+        )
+        ceiling_row.addWidget(ceiling_label)
+        ceiling_row.addWidget(self.formant_ceiling_combo, stretch=1)
+
         self.progress_bar = QProgressBar()
         self.progress_bar.setRange(0, 100)
         self.progress_bar.setValue(0)
@@ -477,6 +508,7 @@ class CalibrationWizard(QDialog):
         content_layout.addWidget(self.title_label)
         content_layout.addWidget(self.purpose_label)
         content_layout.addWidget(self.instruction_label)
+        content_layout.addLayout(ceiling_row)
         content_layout.addWidget(self.progress_bar)
         content_layout.addWidget(self.live_label)
         content_layout.addWidget(self.record_btn)
@@ -502,6 +534,25 @@ class CalibrationWizard(QDialog):
 
         layout.addWidget(SettingsDialog._wrap_scrollable(content_widget), stretch=1)
         layout.addLayout(nav_layout)
+
+    def _selected_formant_ceiling(self):
+        if not hasattr(self, "formant_ceiling_combo"):
+            return None
+        return self.formant_ceiling_combo.currentData()
+
+    def get_effective_formant_ceiling(self):
+        explicit = self._selected_formant_ceiling()
+        if explicit is not None:
+            return float(explicit)
+        ceilings = [
+            float(entry["formant_ceiling_hz"])
+            for key in ("vowel_a", "vowel_i", "vowel_u")
+            for entry in [self.baselines.get(key)]
+            if isinstance(entry, dict) and entry.get("formant_ceiling_hz") is not None
+        ]
+        if ceilings:
+            return float(np.median(ceilings))
+        return None
 
     def _format_step_summary(self, key, capture_formants):
         data = self.baselines.get(key)
@@ -529,14 +580,27 @@ class CalibrationWizard(QDialog):
             f2 = f"{data['f2']:.0f} Hz" if data.get("f2") is not None else "--"
             parts.append(f"F1: {f1}")
             parts.append(f"F2: {f2}")
+            if data.get("f3") is not None:
+                parts.append(f"F3: {data['f3']:.0f} Hz")
+            if data.get("formant_ceiling_hz") is not None:
+                parts.append(f"Ceiling: {data['formant_ceiling_hz']:.0f} Hz")
+        if data.get("delta_f") is not None:
+            parts.append(f"ΔF: {data['delta_f']:.0f} Hz")
         summary = "  |  ".join(parts) if parts else "Not recorded yet."
         sig_q = data.get("signal_quality") if isinstance(data.get("signal_quality"), dict) else {}
         status = sig_q.get("status")
-        warnings = sig_q.get("warnings") or []
+        warnings = list(sig_q.get("warnings") or [])
+        if key in ("vowel_a", "vowel_i", "vowel_u"):
+            tri = validate_vowel_triangle(self.baselines)
+            for w in tri.get("warnings", []):
+                if w not in warnings:
+                    warnings.append(w)
         if status:
             summary += f"\nQuality: {status}"
             if warnings:
                 summary += " — " + "; ".join(warnings)
+        elif warnings:
+            summary += "\nWarning: " + "; ".join(warnings)
         return summary
 
     def _load_step(self, idx):
@@ -671,17 +735,21 @@ class CalibrationWizard(QDialog):
                 elif b_res["valid"]:
                     centroid = b_res["centroid_hz"]
                     pitch_txt = "--"
+                    pitch_win_len = recommended_pitch_window_length(
+                        self.sample_rate, self.settings["pitch_min"]
+                    )
                     if len(audio) >= 2048:
-                        yin_win = audio[-max(frame_len, 2048):].astype(np.float32) / 32768.0
-                        f0 = librosa.yin(
+                        yin_len = min(len(audio), max(frame_len, pitch_win_len))
+                        yin_win = audio[-yin_len:].astype(np.float32) / 32768.0
+                        raw_pitch = estimate_pitch_yin(
                             yin_win,
-                            fmin=self.settings["pitch_min"],
-                            fmax=self.settings["pitch_max"],
-                            sr=self.sample_rate,
+                            self.sample_rate,
+                            self.settings["pitch_min"],
+                            self.settings["pitch_max"],
                         )
                         pitch, _ = refine_pitch_candidate(
                             yin_win,
-                            float(np.median(f0)),
+                            raw_pitch,
                             self.sample_rate,
                             (self.settings["pitch_min"], self.settings["pitch_max"]),
                         )
@@ -725,6 +793,7 @@ class CalibrationWizard(QDialog):
             step["key"],
             self.settings,
             device_info=self.device_info,
+            formant_ceiling_override=self._selected_formant_ceiling(),
         )
 
         if not result.get("valid") or result.get("centroid") is None:
@@ -766,13 +835,76 @@ class CalibrationWizard(QDialog):
             entry.pop("f2", None)
             entry.pop("f3", None)
 
+        preview_baselines = dict(self.baselines)
+        preview_baselines[step["key"]] = entry
+        tri = validate_vowel_triangle(preview_baselines)
+        tri_warnings = list(tri.get("warnings") or [])
+        if step["key"] == "vowel_a" and tri.get("a_f1_too_low"):
+            warn_text = "\n".join(f"- {w}" for w in tri_warnings)
+            answer = QMessageBox.question(
+                self,
+                "Low /a/ F1 Detected",
+                f"{warn_text}\n\nRe-record /a/ now?",
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.Yes,
+            )
+            if answer == QMessageBox.Yes:
+                self.live_label.setText(
+                    "Please re-record /a/ with a wider, unrounded 'ah' (or lower Formant Ceiling)."
+                )
+                return
+        elif step["key"] == "vowel_i" and tri.get("i_invalid"):
+            warn_text = "\n".join(f"- {w}" for w in tri_warnings)
+            answer = QMessageBox.question(
+                self,
+                "Check /i/ Calibration",
+                f"{warn_text}\n\nRe-record /i/ now?",
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.Yes,
+            )
+            if answer == QMessageBox.Yes:
+                self.live_label.setText(
+                    "Please re-record /i/ with a tighter, brighter 'ee' (not 'eh')."
+                )
+                return
+        elif step["key"] == "vowel_u" and tri.get("u_invalid"):
+            warn_text = "\n".join(f"- {w}" for w in tri_warnings)
+            answer = QMessageBox.question(
+                self,
+                "Check /u/ Calibration",
+                f"{warn_text}\n\nRe-record /u/ now?",
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.Yes,
+            )
+            if answer == QMessageBox.Yes:
+                self.live_label.setText(
+                    "Please re-record /u/ with a rounded, back 'oo' (as in 'boot')."
+                )
+                return
+        elif step["key"] in ("vowel_a", "vowel_u") and (
+            tri.get("au_too_close") or tri.get("collapsed")
+        ):
+            warn_text = "\n".join(f"- {w}" for w in tri_warnings)
+            answer = QMessageBox.question(
+                self,
+                "Collapsed Vowel Triangle Warning",
+                f"{warn_text}\n\nRe-record {step['tag']} now?",
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.Yes,
+            )
+            if answer == QMessageBox.Yes:
+                self.live_label.setText(
+                    "Please re-record this vowel (or lower Formant Ceiling) to separate /a/ and /u/."
+                )
+                return
+
         self.baselines[step["key"]] = entry
         self.result_label.setText(
             self._format_step_summary(step["key"], step["capture_formants"])
         )
-        if warnings:
+        if warnings or (step["key"] in ("vowel_a", "vowel_i", "vowel_u") and tri_warnings):
             self.live_label.setText(
-                "Captured with quality warnings — click Re-record to improve or Next to continue."
+                "Captured with warnings — click Re-record to improve or Next to continue."
             )
         elif self.step_idx == len(CALIBRATION_STEPS) - 1:
             self.live_label.setText("All steps complete! Click 'Save & Finish' to apply.")
@@ -794,6 +926,19 @@ class CalibrationWizard(QDialog):
         if not self.baselines:
             QMessageBox.warning(self, "No Data", "Please record at least one baseline step.")
             return
+        tri = validate_vowel_triangle(self.baselines)
+        if not tri.get("valid", True):
+            warn_text = "\n".join(f"- {w}" for w in tri.get("warnings", []))
+            answer = QMessageBox.question(
+                self,
+                "Vowel Triangle Warning",
+                "Your calibrated vowel triangle has potential tracking issues:\n"
+                f"{warn_text}\n\nSave calibration anyway?",
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No,
+            )
+            if answer != QMessageBox.Yes:
+                return
         self.accept()
 
     def get_baselines(self):
@@ -1194,7 +1339,7 @@ def build_diagnostic_report(settings, audio_devices=None, recent_errors=None):
         f"{settings.get('brightness_mode', BRIGHTNESS_MODE_VOICED)} / "
         f"{settings.get('brightness_min_hz', int(DEFAULT_BRIGHTNESS_MIN_HZ))}–"
         f"{settings.get('brightness_max_hz', int(DEFAULT_BRIGHTNESS_MAX_HZ))} Hz / "
-        f"{settings.get('brightness_smoothing', 3)} frames.",
+        f"{settings.get('brightness_smoothing', DEFAULT_SETTINGS['brightness_smoothing'])} frames.",
         f"- Noise gate: {settings.get('noise_gate_threshold', 0.012)} RMS; "
         f"minimum pitch reliability: {settings.get('minimum_pitch_reliability', 0.35)} (heuristic).",
         f"- Analysis frame/hop: {settings.get('analysis_frame_ms', 46)} / "
@@ -1350,7 +1495,7 @@ class SettingsDialog(QDialog):
         self.brightness_max_combo.setCurrentIndex(max(0, b_max_idx))
 
         self.brightness_smooth_spin = QSpinBox()
-        self.brightness_smooth_spin.setRange(1, 12)
+        self.brightness_smooth_spin.setRange(1, 20)
         self.brightness_smooth_spin.setSuffix(" frames")
         self.brightness_smooth_spin.setValue(self._int_setting("brightness_smoothing"))
 
@@ -1462,6 +1607,8 @@ class SettingsDialog(QDialog):
         self.chk_pitch.setChecked(self._bool_setting("show_pitch"))
         self.chk_2d = QCheckBox("2D Pitch vs. Resonance")
         self.chk_2d.setChecked(self._bool_setting("show_2d"))
+        self.chk_vowel_space = QCheckBox("Vowel Space (F1 vs. F2)")
+        self.chk_vowel_space.setChecked(self._bool_setting("show_vowel_space"))
         self.chk_meter = QCheckBox("Brightness Meter Bar")
         self.chk_meter.setChecked(self._bool_setting("show_meter"))
         self.chk_brightness_graph = QCheckBox("Live Brightness Graph")
@@ -1485,6 +1632,7 @@ class SettingsDialog(QDialog):
             self.chk_pitch,
             self.chk_brightness_graph,
             self.chk_2d,
+            self.chk_vowel_space,
             self.chk_meter,
             self.chk_brightness_diagnostics,
             self.chk_weight_meter,
@@ -2354,6 +2502,7 @@ class SettingsDialog(QDialog):
         self.chk_pitch.setChecked(DEFAULT_SETTINGS["show_pitch"])
         self.chk_brightness_graph.setChecked(DEFAULT_SETTINGS["show_brightness_graph"])
         self.chk_2d.setChecked(DEFAULT_SETTINGS["show_2d"])
+        self.chk_vowel_space.setChecked(DEFAULT_SETTINGS["show_vowel_space"])
         self.chk_meter.setChecked(DEFAULT_SETTINGS["show_meter"])
         self.chk_brightness_diagnostics.setChecked(
             DEFAULT_SETTINGS["show_brightness_diagnostics"]
@@ -2486,6 +2635,7 @@ class SettingsDialog(QDialog):
             "show_formants": self.chk_formants.isChecked(),
             "show_pitch": self.chk_pitch.isChecked(),
             "show_2d": self.chk_2d.isChecked(),
+            "show_vowel_space": self.chk_vowel_space.isChecked(),
             "show_meter": self.chk_meter.isChecked(),
             "show_weight_meter": self.chk_weight_meter.isChecked(),
             "show_melody_meter": self.chk_melody_meter.isChecked(),

@@ -310,10 +310,24 @@ class VowelCalibrationAndMatchingTests(unittest.TestCase):
         self.assertEqual(m_i["tag"], "/i/")
         self.assertEqual(m_u["tag"], "/u/")
 
-        # Unknown vowel in Auto mode returns unavailable (None) without silently substituting speaking or /a/
-        unknown = dsp.resolve_brightness_reference("Ref: Auto (Vowel-Aware)", baselines, 520.0, 1650.0)
-        self.assertIsNone(unknown["reference_hz"])
-        self.assertEqual(unknown["status"], "unknown_vowel")
+        # Intermediate vowel in Auto mode smoothly blends calibrated vowel references;
+        # uncertain/missing formants fall back to speaking when enabled (or return None if disabled).
+        blended = dsp.resolve_brightness_reference("Ref: Auto (Vowel-Aware)", baselines, 520.0, 1650.0)
+        self.assertEqual(blended["status"], "blended")
+        self.assertIsNotNone(blended["reference_hz"])
+        self.assertGreater(blended["reference_hz"], 620.0)
+        self.assertLess(blended["reference_hz"], 1250.0)
+
+        fb = dsp.resolve_brightness_reference("Ref: Auto (Vowel-Aware)", baselines, np.nan, np.nan, formant_valid=False)
+        self.assertEqual(fb["status"], "speaking_fallback")
+        self.assertEqual(fb["reference_hz"], 1050.0)
+
+        strict_unknown = dsp.resolve_brightness_reference(
+            "Ref: Auto (Vowel-Aware)", baselines, 520.0, 1650.0,
+            blend_vowels=False, fallback_to_speaking=False,
+        )
+        self.assertIsNone(strict_unknown["reference_hz"])
+        self.assertEqual(strict_unknown["status"], "unknown_vowel")
 
         # Speaking mode stays strictly on speaking reference
         spk = dsp.resolve_brightness_reference("Ref: Speaking", baselines, 730.0, 1090.0, analysis_mode="voiced")
@@ -451,7 +465,9 @@ class AppBrightnessIntegrationTests(unittest.TestCase):
             restored = dlg.get_settings()
             self.assertEqual(restored["brightness_mode"], "voiced")
             self.assertEqual(restored["brightness_max_hz"], 4000)
-            self.assertEqual(restored["brightness_smoothing"], 3)
+            self.assertEqual(restored["brightness_smoothing"], DEFAULT_SETTINGS["brightness_smoothing"])
+            self.assertEqual(DEFAULT_SETTINGS["pitch_max"], 450)
+            self.assertEqual(DEFAULT_SETTINGS["brightness_smoothing"], 7)
             self.assertTrue(restored["show_brightness_graph"])
             self.assertFalse(restored["show_brightness_diagnostics"])
         finally:

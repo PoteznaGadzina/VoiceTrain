@@ -2,16 +2,19 @@ from collections import deque
 import time
 
 import numpy as np
-from PyQt5.QtCore import QEvent, QObject, QPointF, QRect, Qt
+from PyQt5.QtCore import QEvent, QObject, QPointF, QRect, QSize, Qt
 from PyQt5.QtGui import QColor, QFont, QPainter, QPen
 from PyQt5.QtWidgets import (
     QAbstractSpinBox,
+    QApplication,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QPlainTextEdit,
     QProgressBar,
     QProxyStyle,
+    QSizePolicy,
     QStyle,
     QStyleOptionFrame,
     QStyleOptionMenuItem,
@@ -30,10 +33,16 @@ TEXT_OUTLINE_OFFSETS = (
     (-1, -1), (-1, 1), (1, -1), (1, 1),
     (-1, 0), (1, 0), (0, -1), (0, 1),
 )
+CRISP_OUTLINE_OFFSETS = (
+    (-1, -1), (0, -1), (1, -1),
+    (-1, 0),           (1, 0),
+    (-1, 1),  (0, 1),  (1, 1),
+)
+DEFAULT_DARK_OUTLINE = "#0b0d14"
 
 
-def draw_outlined_text(painter, rect, flags, text, fill_color, outline_color=None):
-    """Draw text inside a QRect with an optional bold glyph outline (no background box)."""
+def draw_outlined_text(painter, rect, flags, text, fill_color, outline_color=None, offsets=None):
+    """Draw text inside a QRect with an optional glyph outline (no background box)."""
     if not text:
         return
     fill = QColor(fill_color)
@@ -42,18 +51,19 @@ def draw_outlined_text(painter, rect, flags, text, fill_color, outline_color=Non
         painter.drawText(rect, flags, text)
         return
     outline = QColor(outline_color)
+    kernel = TEXT_OUTLINE_OFFSETS if offsets is None else offsets
     painter.save()
     painter.setRenderHint(QPainter.TextAntialiasing, True)
     painter.setPen(outline)
-    for dx, dy in TEXT_OUTLINE_OFFSETS:
+    for dx, dy in kernel:
         painter.drawText(rect.translated(dx, dy), flags, text)
     painter.setPen(fill)
     painter.drawText(rect, flags, text)
     painter.restore()
 
 
-def draw_outlined_text_at(painter, x, y, text, fill_color, outline_color=None):
-    """Draw text at baseline coordinates (x, y) with an optional bold glyph outline."""
+def draw_outlined_text_at(painter, x, y, text, fill_color, outline_color=None, offsets=None):
+    """Draw text at baseline coordinates (x, y) with an optional glyph outline."""
     if not text:
         return
     fill = QColor(fill_color)
@@ -62,11 +72,12 @@ def draw_outlined_text_at(painter, x, y, text, fill_color, outline_color=None):
         painter.drawText(int(x), int(y), text)
         return
     outline = QColor(outline_color)
+    kernel = TEXT_OUTLINE_OFFSETS if offsets is None else offsets
     painter.save()
     painter.setRenderHint(QPainter.TextAntialiasing, True)
     painter.setPen(outline)
     ix, iy = int(x), int(y)
-    for dx, dy in TEXT_OUTLINE_OFFSETS:
+    for dx, dy in kernel:
         painter.drawText(ix + dx, iy + dy, text)
     painter.setPen(fill)
     painter.drawText(ix, iy, text)
@@ -344,6 +355,170 @@ def install_outlined_text_support(application):
     return style, event_filter
 
 
+class ElidingLabel(QLabel):
+    """Fixed-height label that elides overflow without changing size hints or wrapping."""
+
+    def __init__(self, text="", max_lines=1, elide_mode=Qt.ElideRight, parent=None):
+        super().__init__(text, parent)
+        self._max_lines = max(1, int(max_lines))
+        self._elide_mode = elide_mode
+        self.text_outline_color = None
+        self._outline_offsets = CRISP_OUTLINE_OFFSETS
+        super().setWordWrap(False)
+
+    def set_text_outline(self, outline_color, bold=False):
+        new_color = QColor(outline_color) if outline_color is not None else None
+        if new_color is not None and not new_color.isValid():
+            new_color = None
+        new_offsets = TEXT_OUTLINE_OFFSETS if bold else CRISP_OUTLINE_OFFSETS
+        if new_color == self.text_outline_color and new_offsets == self._outline_offsets:
+            return
+        self.text_outline_color = new_color
+        self._outline_offsets = new_offsets
+        self.update()
+
+    def setWordWrap(self, on):
+        super().setWordWrap(False)
+
+    def sizeHint(self):
+        w = self.minimumWidth() if self.minimumWidth() > 0 else 0
+        h = (
+            self.minimumHeight()
+            if self.minimumHeight() > 0
+            else (self._max_lines * max(14, self.fontMetrics().lineSpacing()) + 4)
+        )
+        return QSize(w, h)
+
+    def minimumSizeHint(self):
+        return self.sizeHint()
+
+    def paintEvent(self, event):
+        QFrame.paintEvent(self, event)
+        text = self.text()
+        cr = self.contentsRect()
+        if not text or cr.width() <= 0 or cr.height() <= 0:
+            return
+
+        if self._max_lines > 1:
+            raw_lines = text.splitlines() or [""]
+            if len(raw_lines) > self._max_lines:
+                lines = raw_lines[: self._max_lines - 1] + [
+                    " ".join(raw_lines[self._max_lines - 1 :]).strip()
+                ]
+            else:
+                lines = raw_lines
+        else:
+            lines = [text.replace("\n", " ")]
+
+        align = int(self.alignment())
+        h_align = align & int(Qt.AlignHorizontal_Mask)
+        if not h_align:
+            h_align = int(Qt.AlignLeft)
+        v_align = align & int(Qt.AlignVertical_Mask)
+
+        painter = QPainter(self)
+        painter.setFont(self.font())
+        fm = painter.fontMetrics()
+        line_h = max(1, fm.lineSpacing())
+        total_h = line_h * len(lines)
+        if v_align & int(Qt.AlignTop):
+            start_y = cr.top()
+        elif v_align & int(Qt.AlignBottom):
+            start_y = cr.bottom() - total_h + 1
+        else:
+            start_y = cr.top() + (cr.height() - total_h) // 2
+
+        app = QApplication.instance()
+        app_style = getattr(app, "_voicetrain_outlined_style", None) if app is not None else None
+        use_crisp_local = (
+            self.text_outline_color is not None
+            and not (app_style is not None and app_style.outline_enabled)
+        )
+
+        avail_w = max(1, cr.width())
+        for idx, line in enumerate(lines):
+            elided = fm.elidedText(line, self._elide_mode, avail_w)
+            line_rect = QRect(cr.left(), start_y + idx * line_h, cr.width(), line_h)
+            if use_crisp_local:
+                fill = self.palette().color(self.foregroundRole())
+                outline = QColor(self.text_outline_color)
+                if not self.isEnabled():
+                    fill.setAlpha(155)
+                    outline.setAlpha(155)
+                draw_outlined_text(
+                    painter,
+                    line_rect,
+                    h_align | int(Qt.AlignVCenter) | int(Qt.TextSingleLine),
+                    elided,
+                    fill,
+                    outline,
+                    offsets=self._outline_offsets,
+                )
+            else:
+                self.style().drawItemText(
+                    painter,
+                    line_rect,
+                    h_align | int(Qt.AlignVCenter) | int(Qt.TextSingleLine),
+                    self.palette(),
+                    self.isEnabled(),
+                    elided,
+                    self.foregroundRole(),
+                )
+        painter.end()
+
+
+class OutlinedLabel(QLabel):
+    """QLabel that draws a crisp glyph outline when no global contrast outline is active."""
+
+    def __init__(self, text="", parent=None):
+        super().__init__(text, parent)
+        self.text_outline_color = None
+        self._outline_offsets = CRISP_OUTLINE_OFFSETS
+
+    def set_text_outline(self, outline_color, bold=False):
+        new_color = QColor(outline_color) if outline_color is not None else None
+        if new_color is not None and not new_color.isValid():
+            new_color = None
+        new_offsets = TEXT_OUTLINE_OFFSETS if bold else CRISP_OUTLINE_OFFSETS
+        if new_color == self.text_outline_color and new_offsets == self._outline_offsets:
+            return
+        self.text_outline_color = new_color
+        self._outline_offsets = new_offsets
+        self.update()
+
+    def paintEvent(self, event):
+        app = QApplication.instance()
+        app_style = getattr(app, "_voicetrain_outlined_style", None) if app is not None else None
+        if self.text_outline_color is None or (app_style is not None and app_style.outline_enabled):
+            super().paintEvent(event)
+            return
+        QFrame.paintEvent(self, event)
+        text = self.text()
+        cr = self.contentsRect()
+        if not text or cr.width() <= 0 or cr.height() <= 0:
+            return
+        painter = QPainter(self)
+        painter.setFont(self.font())
+        fill = self.palette().color(self.foregroundRole())
+        outline = QColor(self.text_outline_color)
+        if not self.isEnabled():
+            fill.setAlpha(155)
+            outline.setAlpha(155)
+        align = int(self.alignment()) or int(Qt.AlignLeft | Qt.AlignVCenter)
+        if self.wordWrap():
+            align |= int(Qt.TextWordWrap)
+        draw_outlined_text(
+            painter,
+            cr,
+            align,
+            text,
+            fill,
+            outline,
+            offsets=self._outline_offsets,
+        )
+        painter.end()
+
+
 # ================= Meter Widgets =================
 
 
@@ -360,7 +535,8 @@ class RelativeMeter(QWidget):
         parent=None,
     ):
         super().__init__(parent)
-        self.setMinimumHeight(30)
+        self.setFixedHeight(30)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.max_range = float(max_range)
         self.left_label = left_label
         self.right_label = right_label
@@ -369,6 +545,7 @@ class RelativeMeter(QWidget):
         self.track_color = QColor("#2b2d42")
         self.text_color = QColor("#cfd2dc")
         self.text_outline_color = None
+        self._outline_offsets = TEXT_OUTLINE_OFFSETS
         self.target_color = QColor("#06d6a0")
         self.value = 0.0
         self.active = False
@@ -381,13 +558,21 @@ class RelativeMeter(QWidget):
         self.max_range = max(1.0, float(max_range))
         self.update()
 
-    def set_theme(self, surface_color, text_color, accent_color, text_outline_color=None):
+    def set_theme(
+        self,
+        surface_color,
+        text_color,
+        accent_color,
+        text_outline_color=None,
+        crisp_outline=False,
+    ):
         accent = QColor(accent_color)
         self.track_color = QColor(surface_color)
         self.text_color = QColor(text_color)
         self.text_outline_color = (
             QColor(text_outline_color) if text_outline_color is not None else None
         )
+        self._outline_offsets = CRISP_OUTLINE_OFFSETS if crisp_outline else TEXT_OUTLINE_OFFSETS
         self.right_color = accent
         self.left_color = accent.darker(125)
         self.update()
@@ -399,8 +584,14 @@ class RelativeMeter(QWidget):
         self.update()
 
     def set_value(self, value, active=True):
-        self.value = float(np.clip(value, -self.max_range, self.max_range))
-        self.active = active
+        clipped = float(np.clip(value, -self.max_range, self.max_range))
+        new_active = bool(active)
+        if new_active == self.active and (
+            not new_active or abs(clipped - self.value) < 0.05
+        ):
+            return
+        self.value = clipped
+        self.active = new_active
         self.update()
 
     def paintEvent(self, event):
@@ -460,6 +651,7 @@ class RelativeMeter(QWidget):
             self.left_label,
             self.text_color,
             self.text_outline_color,
+            offsets=self._outline_offsets,
         )
         if w >= 240:
             draw_outlined_text(
@@ -469,6 +661,7 @@ class RelativeMeter(QWidget):
                 "Baseline",
                 self.text_color,
                 self.text_outline_color,
+                offsets=self._outline_offsets,
             )
         draw_outlined_text(
             painter,
@@ -477,6 +670,7 @@ class RelativeMeter(QWidget):
             self.right_label,
             self.text_color,
             self.text_outline_color,
+            offsets=self._outline_offsets,
         )
 
 
@@ -492,7 +686,8 @@ class LinearMeter(QWidget):
         parent=None,
     ):
         super().__init__(parent)
-        self.setMinimumHeight(30)
+        self.setFixedHeight(30)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.max_value = float(max_value)
         self.left_label = left_label
         self.right_label = right_label
@@ -500,6 +695,7 @@ class LinearMeter(QWidget):
         self.track_color = QColor("#2b2d42")
         self.text_color = QColor("#cfd2dc")
         self.text_outline_color = None
+        self._outline_offsets = TEXT_OUTLINE_OFFSETS
         self.target_color = QColor("#06d6a0")
         self.value = 0.0
         self.active = False
@@ -512,12 +708,20 @@ class LinearMeter(QWidget):
         self.max_value = max(1.0, float(max_value))
         self.update()
 
-    def set_theme(self, surface_color, text_color, accent_color, text_outline_color=None):
+    def set_theme(
+        self,
+        surface_color,
+        text_color,
+        accent_color,
+        text_outline_color=None,
+        crisp_outline=False,
+    ):
         self.track_color = QColor(surface_color)
         self.text_color = QColor(text_color)
         self.text_outline_color = (
             QColor(text_outline_color) if text_outline_color is not None else None
         )
+        self._outline_offsets = CRISP_OUTLINE_OFFSETS if crisp_outline else TEXT_OUTLINE_OFFSETS
         self.fill_color = QColor(accent_color)
         self.update()
 
@@ -528,8 +732,14 @@ class LinearMeter(QWidget):
         self.update()
 
     def set_value(self, value, active=True):
-        self.value = float(np.clip(value, 0.0, self.max_value))
-        self.active = active
+        clipped = float(np.clip(value, 0.0, self.max_value))
+        new_active = bool(active)
+        if new_active == self.active and (
+            not new_active or abs(clipped - self.value) < 0.05
+        ):
+            return
+        self.value = clipped
+        self.active = new_active
         self.update()
 
     def paintEvent(self, event):
@@ -573,6 +783,7 @@ class LinearMeter(QWidget):
             self.left_label,
             self.text_color,
             self.text_outline_color,
+            offsets=self._outline_offsets,
         )
         draw_outlined_text(
             painter,
@@ -581,6 +792,7 @@ class LinearMeter(QWidget):
             self.right_label,
             self.text_color,
             self.text_outline_color,
+            offsets=self._outline_offsets,
         )
 
 
@@ -589,15 +801,26 @@ class BreathinessMeter(QWidget):
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        self.setFixedHeight(30)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        self.hnr_label = QLabel("HNR: -- dB")
+        self.hnr_label = OutlinedLabel("HNR: -- dB")
         self.hnr_label.setFixedWidth(100)
-        self.loudness_label = QLabel("Loudness: -- dBFS")
-        self.loudness_label.setFixedWidth(126)
+        self.hnr_label.setWordWrap(False)
+        self.hnr_label.setFixedHeight(24)
+        self.hnr_label.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        self.hnr_label.setAlignment(Qt.AlignVCenter | Qt.AlignLeft)
+        self.loudness_label = OutlinedLabel("Loudness: -- dBFS")
+        self.loudness_label.setFixedWidth(136)
+        self.loudness_label.setWordWrap(False)
+        self.loudness_label.setFixedHeight(24)
+        self.loudness_label.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        self.loudness_label.setAlignment(Qt.AlignVCenter | Qt.AlignRight)
         self.bar = QProgressBar()
         self.bar.setRange(0, 40)
         self.bar.setTextVisible(False)
+        self.bar.setFixedHeight(18)
         self.bar.setToolTip(
             "Estimated HNR: lower values are typically breathier. "
             "Level is digital dBFS, not calibrated sound pressure."
@@ -605,28 +828,93 @@ class BreathinessMeter(QWidget):
         layout.addWidget(self.hnr_label)
         layout.addWidget(self.bar, stretch=1)
         layout.addWidget(self.loudness_label)
+        self._last_active = None
+        self._last_hnr = None
+        self._last_loudness = None
+        self._last_bar_val = None
         self.set_metrics(None, None, active=False)
 
+    def set_theme(self, text_outline_color=None, bold_outline=False):
+        self.hnr_label.set_text_outline(text_outline_color, bold=bold_outline)
+        self.loudness_label.set_text_outline(text_outline_color, bold=bold_outline)
+
     def set_metrics(self, hnr_db, loudness_dbfs, active=True):
-        if not active:
+        new_active = bool(active)
+        if not new_active:
+            if self._last_active is False:
+                return
+            self._last_active = False
+            self._last_hnr = None
+            self._last_loudness = None
+            self._last_bar_val = 0
             self.hnr_label.setText("HNR: -- dB")
             self.loudness_label.setText("Loudness: -- dBFS")
             self.bar.setValue(0)
             self.bar.setEnabled(False)
             return
 
-        self.bar.setEnabled(True)
-        if hnr_db is None or not np.isfinite(hnr_db):
-            self.hnr_label.setText("HNR: -- dB")
-            self.bar.setValue(0)
-        else:
-            self.hnr_label.setText(f"HNR: {hnr_db:.1f} dB")
-            self.bar.setValue(int(np.clip(round(hnr_db + 10.0), 0, 40)))
+        hnr_val = (
+            float(hnr_db)
+            if hnr_db is not None and np.isfinite(hnr_db)
+            else None
+        )
+        loud_val = (
+            float(loudness_dbfs)
+            if loudness_dbfs is not None and np.isfinite(loudness_dbfs)
+            else None
+        )
+        bar_val = (
+            0
+            if hnr_val is None
+            else int(np.clip(round(hnr_val + 10.0), 0, 40))
+        )
 
-        if loudness_dbfs is None or not np.isfinite(loudness_dbfs):
-            self.loudness_label.setText("Loudness: -- dBFS")
-        else:
-            self.loudness_label.setText(f"Loudness: {loudness_dbfs:.1f} dBFS")
+        hnr_same = (
+            (hnr_val is None and self._last_hnr is None)
+            or (
+                hnr_val is not None
+                and self._last_hnr is not None
+                and abs(hnr_val - self._last_hnr) < 0.05
+            )
+        )
+        loud_same = (
+            (loud_val is None and self._last_loudness is None)
+            or (
+                loud_val is not None
+                and self._last_loudness is not None
+                and abs(loud_val - self._last_loudness) < 0.05
+            )
+        )
+        if (
+            self._last_active is True
+            and hnr_same
+            and loud_same
+            and bar_val == self._last_bar_val
+        ):
+            return
+
+        if self._last_active is not True:
+            self.bar.setEnabled(True)
+        self._last_active = True
+
+        if not hnr_same or self._last_hnr is None and hnr_val is None:
+            new_hnr_txt = "HNR: -- dB" if hnr_val is None else f"HNR: {hnr_val:.1f} dB"
+            if self.hnr_label.text() != new_hnr_txt:
+                self.hnr_label.setText(new_hnr_txt)
+            self._last_hnr = hnr_val
+        if bar_val != self._last_bar_val:
+            self.bar.setValue(bar_val)
+            self._last_bar_val = bar_val
+
+        if not loud_same or self._last_loudness is None and loud_val is None:
+            new_loud_txt = (
+                "Loudness: -- dBFS"
+                if loud_val is None
+                else f"Loudness: {loud_val:.1f} dBFS"
+            )
+            if self.loudness_label.text() != new_loud_txt:
+                self.loudness_label.setText(new_loud_txt)
+            self._last_loudness = loud_val
 
 
 class VowelSpacePlot(QWidget):
@@ -705,9 +993,18 @@ class VowelSpacePlot(QWidget):
             or f1 <= 0
             or f2 <= 0
         ):
+            if self.live_formants is None:
+                return
             self.live_formants = None
         else:
-            self.live_formants = (float(f1), float(f2))
+            new_val = (float(f1), float(f2))
+            if (
+                self.live_formants is not None
+                and abs(self.live_formants[0] - new_val[0]) < 0.05
+                and abs(self.live_formants[1] - new_val[1]) < 0.05
+            ):
+                return
+            self.live_formants = new_val
         self.update()
 
     def paintEvent(self, event):
@@ -856,8 +1153,9 @@ class InputLevelMeter(QWidget):
 
     def __init__(self, gate_rms=0.012, parent=None):
         super().__init__(parent)
-        self.setMinimumSize(150, 24)
-        self.setMaximumHeight(28)
+        self.setMinimumWidth(150)
+        self.setFixedHeight(26)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.setToolTip(
             "Live microphone input level (-60 to 0 dBFS). Vertical line shows the Noise Gate "
             "threshold; red CLIP latches on peaks >= 0.98 (click to clear)."
@@ -866,6 +1164,7 @@ class InputLevelMeter(QWidget):
         self.track_color = QColor("#202833")
         self.text_color = QColor("#ffffff")
         self.text_outline_color = None
+        self._outline_offsets = TEXT_OUTLINE_OFFSETS
         self.accent_color = QColor("#4cc9f0")
 
         self.rms_dbfs = INPUT_METER_MIN_DBFS
@@ -882,12 +1181,20 @@ class InputLevelMeter(QWidget):
         self._silence_since = None
         self._active_speech_peaks = deque(maxlen=INPUT_METER_QUIET_WINDOW_FRAMES)
 
-    def set_theme(self, surface_color, text_color, accent_color, text_outline_color=None):
+    def set_theme(
+        self,
+        surface_color,
+        text_color,
+        accent_color,
+        text_outline_color=None,
+        crisp_outline=False,
+    ):
         self.track_color = QColor(surface_color)
         self.text_color = QColor(text_color)
         self.text_outline_color = (
             QColor(text_outline_color) if text_outline_color is not None else None
         )
+        self._outline_offsets = CRISP_OUTLINE_OFFSETS if crisp_outline else TEXT_OUTLINE_OFFSETS
         self.accent_color = QColor(accent_color)
         self.update()
 
@@ -914,6 +1221,12 @@ class InputLevelMeter(QWidget):
 
         rms_val = max(0.0, float(rms)) if np.isfinite(rms) else 0.0
         peak_val = max(0.0, float(peak)) if np.isfinite(peak) else 0.0
+
+        prev_active = self.active
+        prev_rms_dbfs = self.rms_dbfs
+        prev_peak_hold_dbfs = self.peak_hold_dbfs
+        prev_clip_latched = self.clip_latched
+        prev_too_quiet = self.too_quiet
 
         self.active = True
         self.rms_dbfs = amplitude_to_dbfs(rms_val)
@@ -953,6 +1266,14 @@ class InputLevelMeter(QWidget):
                 self.too_quiet = False
                 self._active_speech_peaks.clear()
 
+        if (
+            prev_active
+            and self.clip_latched == prev_clip_latched
+            and self.too_quiet == prev_too_quiet
+            and abs(self.rms_dbfs - prev_rms_dbfs) < 0.05
+            and abs(self.peak_hold_dbfs - prev_peak_hold_dbfs) < 0.05
+        ):
+            return
         self.update()
 
     def clear_clip(self):
@@ -961,6 +1282,13 @@ class InputLevelMeter(QWidget):
         self.update()
 
     def reset(self):
+        changed = (
+            self.active
+            or self.clip_latched
+            or self.too_quiet
+            or abs(self.rms_dbfs - INPUT_METER_MIN_DBFS) >= 0.05
+            or abs(self.peak_hold_dbfs - INPUT_METER_MIN_DBFS) >= 0.05
+        )
         self.rms_dbfs = INPUT_METER_MIN_DBFS
         self.peak_dbfs = INPUT_METER_MIN_DBFS
         self.peak_hold_dbfs = INPUT_METER_MIN_DBFS
@@ -971,7 +1299,8 @@ class InputLevelMeter(QWidget):
         self._last_update_ts = None
         self._silence_since = None
         self._active_speech_peaks.clear()
-        self.update()
+        if changed:
+            self.update()
 
     def mousePressEvent(self, event):
         if self.clip_latched:
@@ -1037,6 +1366,7 @@ class InputLevelMeter(QWidget):
                 "Low level",
                 QColor("#ffd166"),
                 self.text_outline_color,
+                offsets=self._outline_offsets,
             )
 
         clip_rect = QRect(bar_w + gap, bar_y, clip_w, bar_h)

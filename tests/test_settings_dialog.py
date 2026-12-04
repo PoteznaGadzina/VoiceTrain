@@ -181,7 +181,10 @@ def test_font_customization_contrast_modes_and_theme_letter_colors(qt_app):
             assert win.resonance_meter.text_outline_color == QColor("#000000")
             assert win.vowel_space_plot.text_color == QColor("#ffffff")
             assert win.vowel_space_plot.text_outline_color == QColor("#000000")
-            assert win.figure.axes and len(win.figure.axes[0].title.get_path_effects()) > 0
+            assert win.live_plots.text_color == QColor("#ffffff")
+            assert win.live_plots.text_outline_color == QColor("#000000")
+            assert win.live_plots.spec_plot.getPlotItem().titleLabel.graphicsEffect() is not None
+            assert win.rec_figure.axes and len(win.rec_figure.axes[0].title.get_path_effects()) > 0
 
             win.settings["theme_mode"] = "Dark"
             win.settings["font_contrast_mode"] = "black_on_white"
@@ -194,9 +197,13 @@ def test_font_customization_contrast_modes_and_theme_letter_colors(qt_app):
             assert style.outline_color == QColor("#ffffff")
             assert win.resonance_meter.text_color == QColor("#000000")
             assert win.resonance_meter.text_outline_color == QColor("#ffffff")
-            assert win.figure.axes and len(win.figure.axes[0].title.get_path_effects()) > 0
+            assert win.live_plots.text_color == QColor("#000000")
+            assert win.live_plots.text_outline_color == QColor("#ffffff")
+            assert win.live_plots.spec_plot.getPlotItem().titleLabel.graphicsEffect() is not None
+            assert win.rec_figure.axes and len(win.rec_figure.axes[0].title.get_path_effects()) > 0
 
-            # Restoring defaults restores the OS default font family, size, weight, and outline off
+            # Restoring defaults restores the OS default font family, size, weight, and disables
+            # global contrast outlines while keeping theme-aware dark outlines on dark-theme plots/meters
             win.settings["font_family"] = ""
             win.settings["font_size"] = 10
             win.settings["font_bold"] = False
@@ -204,9 +211,22 @@ def test_font_customization_contrast_modes_and_theme_letter_colors(qt_app):
             win._apply_theme()
             win._rebuild_plots()
             assert style.outline_enabled is False
+            assert win.rec_figure.axes and len(win.rec_figure.axes[0].title.get_path_effects()) == 0
+            assert win.resonance_meter.text_outline_color == QColor("#0b0d14")
+            assert win.vowel_space_plot.text_outline_color == QColor("#0b0d14")
+            assert win.live_plots.text_outline_color == QColor("#0b0d14")
+            assert win.live_plots.spec_plot.getPlotItem().titleLabel.graphicsEffect() is not None
+
+            # White theme with dark text and no wallpaper has no plot/meter outline under default contrast
+            win.settings["theme_mode"] = "White"
+            win.settings["background_image_path"] = ""
+            win._apply_theme()
+            win._apply_background_image()
+            win._rebuild_plots()
             assert win.resonance_meter.text_outline_color is None
             assert win.vowel_space_plot.text_outline_color is None
-            assert win.figure.axes and len(win.figure.axes[0].title.get_path_effects()) == 0
+            assert win.live_plots.text_outline_color is None
+            assert win.live_plots.spec_plot.getPlotItem().titleLabel.graphicsEffect() is None
             assert (
                 qt_app.font().family()
                 == QFontDatabase.systemFont(QFontDatabase.GeneralFont).family()
@@ -398,7 +418,8 @@ def test_voice_train_app_applies_and_persists_saved_appearance_preset(qt_app):
             assert win.theme_colors["accent"] == "#7c5cff"
             assert qt_app.font().pointSize() == 11
             assert qt_app.font().bold() is True
-            assert win.figure.get_facecolor()[3] == pytest.approx(0.22, abs=0.02)
+            assert win.live_plots.background_opacity == pytest.approx(0.22, abs=0.02)
+            assert win.rec_figure.get_facecolor()[3] == pytest.approx(0.22, abs=0.02)
 
             with patch.object(SettingsDialog, "exec_", return_value=QDialog.Accepted):
                 win.open_settings()

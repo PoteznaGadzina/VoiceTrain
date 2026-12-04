@@ -20,7 +20,6 @@ import pyaudio
 import soundfile as sf
 from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.figure import Figure
-from matplotlib.patches import Rectangle
 from PyQt5.QtCore import QEvent, QObject, Qt, QThread, QTimer, pyqtSignal
 from PyQt5.QtGui import QBrush, QColor, QFont, QFontDatabase, QIcon, QPalette, QPixmap
 from PyQt5.QtWidgets import (
@@ -133,29 +132,41 @@ if __package__:
         DEFAULT_BRIGHTNESS_MAX_HZ,
         DEFAULT_BRIGHTNESS_MIN_HZ,
         HAS_PARSELMOUTH,
+        IncrementalSpectrogramBuffer,
+        LivePitchTracker,
         PITCH_PIPE_MODES,
         PITCH_PIPE_TIMBRES,
+        ResonanceSmoother,
+        analyze_live_frame,
         apply_fade_envelope,
         check_baseline_compatibility,
         check_pitch_comparability,
+        check_vowel_nucleus,
         compute_breathiness_metrics,
         compute_corrected_h1_h2,
         compute_cpp,
+        compute_delta_f,
         compute_formants,
         compute_formant_profile,
+        compute_live_formant_profile,
         compute_frame_brightness,
         compute_relative_brightness,
+        compute_resonance_shift_pct,
         compute_voice_metrics,
         analyze_speech,
         classify_vowel,
         classify_vowel_reference,
+        entry_delta_f,
+        estimate_pitch_yin,
         hz_to_note_name,
         pitch_reliability,
         formant_reliability_by_formant,
         voice_quality_reliability,
         periodicity_from_hnr,
+        recommended_pitch_window_length,
         refine_pitch_candidate,
         resolve_brightness_reference,
+        resolve_resonance_reference,
         resonance_consistency,
         resonance_drift,
         rolling_brightness_stats,
@@ -171,17 +182,22 @@ if __package__:
         synthesize_pitch_pipe_chunk,
         synthesize_pitch_pipe_glide,
         synthesize_pitch_pipe_tone,
+        trimmed_brightness_smooth,
         validate_target_profile,
         parselmouth,
     )
     from .meters import (
         BreathinessMeter,
+        DEFAULT_DARK_OUTLINE,
+        ElidingLabel,
         InputLevelMeter,
         LinearMeter,
+        OutlinedLabel,
         RelativeMeter,
         VowelSpacePlot,
         install_outlined_text_support,
     )
+    from .live_plots import LivePlotsWidget, PyQtGraphVowelSpacePlot
     from .platform_support import (
         apply_qt_app_attributes,
         chromebook_microphone_help,
@@ -270,29 +286,41 @@ else:
         DEFAULT_BRIGHTNESS_MAX_HZ,
         DEFAULT_BRIGHTNESS_MIN_HZ,
         HAS_PARSELMOUTH,
+        IncrementalSpectrogramBuffer,
+        LivePitchTracker,
         PITCH_PIPE_MODES,
         PITCH_PIPE_TIMBRES,
+        ResonanceSmoother,
+        analyze_live_frame,
         apply_fade_envelope,
         check_baseline_compatibility,
         check_pitch_comparability,
+        check_vowel_nucleus,
         compute_breathiness_metrics,
         compute_corrected_h1_h2,
         compute_cpp,
+        compute_delta_f,
         compute_formants,
         compute_formant_profile,
+        compute_live_formant_profile,
         compute_frame_brightness,
         compute_relative_brightness,
+        compute_resonance_shift_pct,
         compute_voice_metrics,
         analyze_speech,
         classify_vowel,
         classify_vowel_reference,
+        entry_delta_f,
+        estimate_pitch_yin,
         hz_to_note_name,
         pitch_reliability,
         formant_reliability_by_formant,
         voice_quality_reliability,
         periodicity_from_hnr,
+        recommended_pitch_window_length,
         refine_pitch_candidate,
         resolve_brightness_reference,
+        resolve_resonance_reference,
         resonance_consistency,
         resonance_drift,
         rolling_brightness_stats,
@@ -308,17 +336,22 @@ else:
         synthesize_pitch_pipe_chunk,
         synthesize_pitch_pipe_glide,
         synthesize_pitch_pipe_tone,
+        trimmed_brightness_smooth,
         validate_target_profile,
         parselmouth,
     )
     from meters import (
         BreathinessMeter,
+        DEFAULT_DARK_OUTLINE,
+        ElidingLabel,
         InputLevelMeter,
         LinearMeter,
+        OutlinedLabel,
         RelativeMeter,
         VowelSpacePlot,
         install_outlined_text_support,
     )
+    from live_plots import LivePlotsWidget, PyQtGraphVowelSpacePlot
     from platform_support import (
         apply_qt_app_attributes,
         chromebook_microphone_help,
@@ -799,6 +832,145 @@ class MainWindowShortcutFilter(QObject):
         return self.window._handle_shortcut_key_event(obj, event)
 
 
+class LiveDspWorker(QThread):
+    """Dedicated background worker computing live DSP and incremental spectrogram columns."""
+
+    frame_ready = pyqtSignal(object)
+
+    def __init__(
+        self,
+        sample_rate,
+        display_seconds,
+        n_fft=2048,
+        hop_length=512,
+        max_freq=4000.0,
+        parent=None,
+    ):
+        super().__init__(parent)
+        self._lock = threading.Lock()
+        self._cond = threading.Condition(self._lock)
+        self._stop_requested = False
+        self._latest_request = None
+        self._pending_spec_chunks = deque()
+        self._pending_spec_samples = 0
+        self._max_pending_spec_samples = max(
+            1, int(round(float(sample_rate) * float(display_seconds)))
+        )
+        self._spec_reset_params = None
+        self._spec_buffer = IncrementalSpectrogramBuffer(
+            sample_rate=sample_rate,
+            display_seconds=display_seconds,
+            n_fft=n_fft,
+            hop_length=hop_length,
+            max_freq=max_freq,
+        )
+
+    def submit_frame(self, audio_window, new_spec_chunks, config):
+        """Submit latest audio window (latest-frame-wins) plus ordered spectrogram chunks."""
+        with self._cond:
+            if self._stop_requested:
+                return
+            for chunk in new_spec_chunks or ():
+                if chunk is not None and len(chunk) > 0:
+                    self._pending_spec_chunks.append(chunk)
+                    self._pending_spec_samples += len(chunk)
+            while (
+                len(self._pending_spec_chunks) > 1
+                and self._pending_spec_samples - len(self._pending_spec_chunks[0])
+                >= self._max_pending_spec_samples
+            ):
+                removed = self._pending_spec_chunks.popleft()
+                self._pending_spec_samples -= len(removed)
+            self._latest_request = (audio_window, config)
+            self._cond.notify()
+
+    def request_spec_reset(
+        self, sample_rate, display_seconds, n_fft=2048, hop_length=512, max_freq=4000.0
+    ):
+        with self._cond:
+            self._spec_reset_params = (
+                sample_rate,
+                display_seconds,
+                n_fft,
+                hop_length,
+                max_freq,
+            )
+            self._pending_spec_chunks.clear()
+            self._pending_spec_samples = 0
+            self._max_pending_spec_samples = max(
+                1, int(round(float(sample_rate) * float(display_seconds)))
+            )
+            self._cond.notify()
+
+    def stop(self):
+        with self._cond:
+            self._stop_requested = True
+            self._latest_request = None
+            self._pending_spec_chunks.clear()
+            self._pending_spec_samples = 0
+            self._cond.notify_all()
+
+    def run(self):
+        while True:
+            with self._cond:
+                while (
+                    not self._stop_requested
+                    and self._latest_request is None
+                    and self._spec_reset_params is None
+                    and not self._pending_spec_chunks
+                ):
+                    self._cond.wait()
+                if self._stop_requested:
+                    return
+                reset_params = self._spec_reset_params
+                self._spec_reset_params = None
+                spec_chunks = list(self._pending_spec_chunks)
+                self._pending_spec_chunks.clear()
+                self._pending_spec_samples = 0
+                req = self._latest_request
+                self._latest_request = None
+
+            if reset_params is not None:
+                sr, disp, nfft, hop, mfreq = reset_params
+                self._spec_buffer.reconfigure(
+                    sample_rate=sr,
+                    display_seconds=disp,
+                    n_fft=nfft,
+                    hop_length=hop,
+                    max_freq=mfreq,
+                )
+                self._spec_buffer.reset()
+
+            spec_updated = False
+            if spec_chunks:
+                if len(spec_chunks) == 1:
+                    added = self._spec_buffer.append_audio(spec_chunks[0])
+                else:
+                    added = self._spec_buffer.append_audio(np.concatenate(spec_chunks))
+                spec_updated = added > 0
+
+            if req is not None:
+                audio_window, config = req
+                self._spec_buffer.reconfigure(
+                    sample_rate=config.get("sample_rate"),
+                    display_seconds=config.get("display_seconds"),
+                    n_fft=config.get("spec_n_fft"),
+                    hop_length=config.get("hop_length"),
+                    max_freq=config.get("max_freq"),
+                )
+                payload = analyze_live_frame(audio_window, config)
+                if spec_updated:
+                    payload["spec_buffer"] = self._spec_buffer.buffer.copy()
+                self.frame_ready.emit(payload)
+            elif spec_updated:
+                self.frame_ready.emit(
+                    {
+                        "status": "spec_only",
+                        "spec_buffer": self._spec_buffer.buffer.copy(),
+                    }
+                )
+
+
 class ClipAnalysisWorker(QThread):
     analysis_ready = pyqtSignal(str, object)
     analysis_failed = pyqtSignal(str, str)
@@ -911,8 +1083,10 @@ class VoiceTrainApp(QMainWindow):
         self._apply_target_profile_values(self.settings["active_target_profile"])
         self.practice_session_id = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
         self._normalize_diagram_opacity()
-        self._apply_theme()
         self.background_pixmap = QPixmap()
+        self._cached_bg_key = None
+        self._cached_bg_pixmap = QPixmap()
+        self._apply_theme()
         self.setAutoFillBackground(True)
         self._apply_background_image()
 
@@ -949,14 +1123,20 @@ class VoiceTrainApp(QMainWindow):
             print(f"Audio input warning: {exc}; using 44100 Hz until a device is selected.")
 
         self.chunk_size = 1024
+        self.spec_n_fft = 2048
         self.hop_length = 512
         self.max_freq = 4000
         self.save_seconds = 10
-        self.update_interval_ms = 100
+        self.update_interval_ms = 40
 
-        self.max_freq_bin = int(
-            self.max_freq / (self.sample_rate / self.chunk_size)
-        ) + 1
+        self.spec_ring_buffer = IncrementalSpectrogramBuffer(
+            sample_rate=self.sample_rate,
+            display_seconds=int(self.settings.get("display_seconds", 3)),
+            n_fft=self.spec_n_fft,
+            hop_length=self.hop_length,
+            max_freq=self.max_freq,
+        )
+        self.max_freq_bin = self.spec_ring_buffer.n_freq_bins
 
         if self.input_device_info is not None:
             self.input_device_signature = signature_from_device_info(
@@ -973,9 +1153,29 @@ class VoiceTrainApp(QMainWindow):
             self.practice_log = {"schema_version": 1, "days": {}}
         self.res_shift_smooth = deque(maxlen=self.settings["resonance_smoothing"])
         self.weight_shift_smooth = deque(maxlen=self.settings["resonance_smoothing"])
-        b_smooth = max(1, int(self.settings.get("brightness_smoothing", 3)))
+        b_smooth = max(
+            1,
+            int(
+                self.settings.get(
+                    "brightness_smoothing", DEFAULT_SETTINGS["brightness_smoothing"]
+                )
+            ),
+        )
         self.brightness_hz_smooth = deque(maxlen=b_smooth)
         self.brightness_pct_smooth = deque(maxlen=b_smooth)
+        self.resonance_smoother = ResonanceSmoother(
+            median_window=max(5, min(7, b_smooth)),
+            ema_alpha=0.30,
+            max_jump_pct=25.0,
+            hold_max_ticks=4,
+        )
+        self.pitch_tracker = LivePitchTracker(
+            median_window=3,
+            max_jump_semitones=10.5,
+            min_voicing_confidence=float(
+                self.settings.get("minimum_pitch_reliability", 0.35)
+            ),
+        )
         self.pitch_history = deque()
         self.f1_history = deque()
         self.f2_history = deque()
@@ -1015,6 +1215,9 @@ class VoiceTrainApp(QMainWindow):
         self.audio_lock = threading.Lock()
         self.audio_chunks = deque()
         self.total_samples = 0
+        self._spec_pending_chunks = deque()
+        self._spec_pending_samples = 0
+        self.live_dsp_worker = None
         self.recording = False
         self.stream = None
         self.playback_thread = None
@@ -1063,6 +1266,12 @@ class VoiceTrainApp(QMainWindow):
         self._pitch_pipe_glide = bool(self.settings.get("pitch_pipe_glide", False))
         self._pitch_pipe_is_drone = False
 
+        # Live readout anti-flicker hold state (UI labels/meters only; plots remain exact)
+        self._live_display_hold_max_ticks = 3
+        self._live_pitch_miss_ticks = 0
+        self._live_formant_miss_ticks = 0
+        self._live_brightness_miss_ticks = 0
+
         # Tier 2 state: Manual record, Interactive scrubber/loop/speed, Library search/batch
         self.capture_mode = str(self.settings.get("capture_mode", "vad"))
         if self.capture_mode not in ("vad", "manual"):
@@ -1089,24 +1298,10 @@ class VoiceTrainApp(QMainWindow):
         self._active_filter_tags = set()
         self._tag_chip_buttons = {}
 
-        # Live plot artist references
-        self.ax_spec = None
-        self.spec_img = None
-        self.f1_line = None
-        self.f2_line = None
-        self.f3_line = None
-        self.ax_pitch = None
-        self.pitch_line = None
-        self.ax_brightness = None
-        self.brightness_raw_line = None
-        self.brightness_smooth_line = None
-        self.brightness_ref_line = None
-        self.ax_2d = None
-        self.baseline_hline = None
-        self.baseline_marker = None
-        self.trail_scatter = None
-        self.current_dot = None
-        self.vowel_space_plot = VowelSpacePlot()
+        # Live plot widget & vowel space plot (PyQtGraph)
+        self.live_plots = LivePlotsWidget()
+        self.canvas = self.live_plots
+        self.vowel_space_plot = PyQtGraphVowelSpacePlot()
         self.vowel_space_plot.set_formants_available(HAS_PARSELMOUTH)
         self.vowel_space_plot.set_baselines(self.baselines)
 
@@ -1181,7 +1376,7 @@ class VoiceTrainApp(QMainWindow):
                 lambda _checked=False, cb=callback: cb()
             )
         self.baseline_profile_actions_button.setMenu(self.baseline_profile_menu)
-        self.baseline_profile_mismatch_label = QLabel()
+        self.baseline_profile_mismatch_label = ElidingLabel("", max_lines=1)
         self.baseline_profile_mismatch_label.setStyleSheet(
             "color: #ff9f1c; font-weight: bold;"
         )
@@ -1204,15 +1399,36 @@ class VoiceTrainApp(QMainWindow):
         self._refresh_baseline_profile_controls()
         self.ref_mode_combo = QComboBox()
         self.ref_mode_combo.addItems([
-            "Ref: Auto (Vowel-Aware)",
             "Ref: Speaking",
+            "Ref: Auto (Vowel-Aware)",
             "Ref: /a/ (ah)",
             "Ref: /i/ (ee)",
             "Ref: /u/ (oo)",
         ])
+        saved_ref_mode = str(self.settings.get("brightness_ref_mode", "Ref: Speaking"))
+        if (
+            not getattr(self, "_saved_ref_mode_explicit", False)
+            and self._has_multi_vowel_calibration(self.baselines)
+        ):
+            saved_ref_mode = "Ref: Auto (Vowel-Aware)"
+            self.settings["brightness_ref_mode"] = saved_ref_mode
+        ref_idx = self.ref_mode_combo.findText(saved_ref_mode)
+        if ref_idx >= 0:
+            self.ref_mode_combo.setCurrentIndex(ref_idx)
         self.ref_mode_combo.setToolTip(
-            "Auto matches live F1/F2 to calibrated /a/, /i/, or /u/ only when reliable; "
-            "use Speaking for connected speech."
+            "Auto smoothly blends calibrated /a/, /i/, and /u/ baselines by formant proximity, "
+            "falling back to Speaking when formants are uncertain; use Speaking for baseline speech."
+        )
+        self.resonance_metric_combo = QComboBox()
+        self.resonance_metric_combo.addItem("Metric: Formant ΔF (Primary)", "delta_f")
+        self.resonance_metric_combo.addItem("Metric: Spectral Centroid", "centroid")
+        r_metric_idx = self.resonance_metric_combo.findData(
+            str(self.settings.get("resonance_metric", "delta_f"))
+        )
+        self.resonance_metric_combo.setCurrentIndex(max(0, r_metric_idx))
+        self.resonance_metric_combo.setToolTip(
+            "Formant ΔF tracks vocal-tract resonance spacing (F1/F2/F3) independent of loudness; "
+            "Spectral Centroid tracks overall spectral energy distribution."
         )
         self.brightness_mode_combo = QComboBox()
         self.brightness_mode_combo.addItem("Mode: Voiced", BRIGHTNESS_MODE_VOICED)
@@ -1240,19 +1456,27 @@ class VoiceTrainApp(QMainWindow):
         self.brightness_check_button.setToolTip(
             "Open Personal Perceptual Validation (A/B listening vs brightness metrics)."
         )
-        self.brightness_subtitle_label = QLabel(
-            "Spectral brightness estimate relative to your calibrated reference."
+        self.brightness_subtitle_label = ElidingLabel(
+            "Formant-spacing resonance (ΔF) relative to your calibrated reference."
+            if self._effective_resonance_metric() == "delta_f"
+            else "Spectral brightness estimate relative to your calibrated reference.",
+            max_lines=1,
         )
         self.brightness_subtitle_label.setStyleSheet("font-style: italic; font-size: 11px; opacity: 0.85;")
-        self.brightness_quality_label = QLabel("Ref: --  |  Valid: --%  |  Quality: --")
-        self.brightness_diagnostics_label = QLabel(
-            "Hi/Lo: -- dB  |  Slope: -- dB/kHz  |  Hi-Harm: --  |  F1/F2/F3: --"
+        self.brightness_subtitle_label.setToolTip(self.brightness_subtitle_label.text())
+        self.brightness_quality_label = ElidingLabel(
+            "Ref: --  |  Valid: --%  |  Quality: --", max_lines=1
         )
+        self.brightness_quality_label.setToolTip(self.brightness_quality_label.text())
+        self.brightness_diagnostics_label = ElidingLabel(
+            "Hi/Lo: -- dB  |  Slope: -- dB/kHz  |  Hi-Harm: --  |  F1/F2/F3: --",
+            max_lines=1,
+        )
+        self.brightness_diagnostics_label.setToolTip(self.brightness_diagnostics_label.text())
         self.brightness_diagnostics_label.setVisible(
             bool(self.settings.get("show_brightness_diagnostics", False))
         )
-        self.brightness_warning_label = QLabel()
-        self.brightness_warning_label.setWordWrap(True)
+        self.brightness_warning_label = ElidingLabel("", max_lines=1)
         self.brightness_warning_label.setStyleSheet("color: #ff9f1c; font-size: 11px;")
         self.brightness_warning_label.setVisible(False)
         self.replay_last_button = QPushButton("Replay Last Clip")
@@ -1265,6 +1489,10 @@ class VoiceTrainApp(QMainWindow):
         self.capture_mode_combo = QComboBox()
         self.capture_mode_combo.addItem("Auto-Clip (VAD, ≤10 s)", "vad")
         self.capture_mode_combo.addItem("Manual Record (Continuous)", "manual")
+        self.capture_mode_combo.setSizeAdjustPolicy(
+            QComboBox.AdjustToMinimumContentsLengthWithIcon
+        )
+        self.capture_mode_combo.setMinimumContentsLength(14)
         cm_idx = self.capture_mode_combo.findData(self.capture_mode)
         self.capture_mode_combo.setCurrentIndex(max(0, cm_idx))
         self.capture_mode_combo.setToolTip(
@@ -1302,20 +1530,22 @@ class VoiceTrainApp(QMainWindow):
         self.noise_gate_slider = QSlider(Qt.Horizontal)
         self.noise_gate_slider.setRange(1, 50)
         self.noise_gate_slider.setValue(int(round(self.vad_rms_threshold * 1000)))
-        self.noise_gate_value_label = QLabel()
+        self.noise_gate_value_label = OutlinedLabel()
         self._update_noise_gate_label(self.noise_gate_slider.value())
         self.input_level_meter = InputLevelMeter(gate_rms=self.vad_rms_threshold)
-        self.pitch_display = QLabel("Pitch: -- Hz (--)")
-        self.formant_display = QLabel(
+        self.pitch_display = ElidingLabel("Pitch: -- Hz (--)", max_lines=1)
+        self.formant_display = ElidingLabel(
             "F1: -- | F2: -- | F3: -- Hz"
             if HAS_PARSELMOUTH
-            else "Formants: pip install praat-parselmouth"
+            else "Formants: pip install praat-parselmouth",
+            max_lines=1,
         )
-        self.confidence_display = QLabel(
-            "CPP estimate: -- dB  |  H1*-H2*: -- dB"
+        self.confidence_display = ElidingLabel(
+            "CPP estimate: -- dB  |  H1*-H2*: -- dB", max_lines=1
         )
 
-        self.resonance_display = QLabel(self._baseline_status_text())
+        self.resonance_display = ElidingLabel(self._baseline_status_text(), max_lines=2)
+        self.resonance_display.setToolTip(self.resonance_display.text())
         self.resonance_meter = RelativeMeter(
             max_range=self.settings["resonance_range"],
             left_label="Darker",
@@ -1323,7 +1553,8 @@ class VoiceTrainApp(QMainWindow):
             left_color="#4cc9f0",
             right_color="#ff9f1c",
         )
-        self.weight_display = QLabel(self._weight_status_text())
+        self.weight_display = ElidingLabel(self._weight_status_text(), max_lines=1)
+        self.weight_display.setToolTip(self.weight_display.text())
         self.weight_meter = RelativeMeter(
             max_range=self.settings["weight_range"],
             left_label="Lighter",
@@ -1332,7 +1563,8 @@ class VoiceTrainApp(QMainWindow):
             right_color="#ef476f",
         )
         self.breathiness_meter = BreathinessMeter()
-        self.melody_display = QLabel("Melody: -- st")
+        self.melody_display = ElidingLabel("Melody: -- st", max_lines=1)
+        self.melody_display.setToolTip(self.melody_display.text())
         self.melody_meter = LinearMeter(
             max_value=self.settings["melody_max"],
             left_label="Monotone",
@@ -1446,12 +1678,14 @@ class VoiceTrainApp(QMainWindow):
         self.calendar_canvas = FigureCanvas(self.calendar_figure)
         _configure_transparent_canvas(self.calendar_canvas)
 
+        self._practice_splitter_initialized = False
         self.init_ui()
         self.create_connections()
         self._apply_meter_theme()
         self.refresh_recordings_list()
         self._init_menu_bar()
         self._apply_window_geometry(apply_state=False)
+        self._apply_practice_splitter_sizes()
         app = QApplication.instance()
         self._shortcut_filter = MainWindowShortcutFilter(self)
         if app is not None:
@@ -1562,10 +1796,17 @@ class VoiceTrainApp(QMainWindow):
         # Keep labels transparent (no rectangular box); add tiny padding in outline mode
         # so the bold 2px outline around edge glyphs never clips.
         label_padding_rule = "QLabel { padding: 1px 3px; }" if outline_enabled else ""
+        backdrop_text_rule = (
+            "#practiceBottomBackdrop QLabel, #practiceBottomBackdrop QCheckBox { color: #f0f4f8; }"
+            if (not outline_enabled and QColor(text).lightness() < 160)
+            else ""
+        )
 
         stylesheet = f"""
         QWidget {{ {' '.join(font_rules)} }}
         {label_padding_rule}
+        #practiceBottomBackdrop {{ background-color: rgba(18, 20, 30, 0.85); border-radius: 6px; }}
+        {backdrop_text_rule}
         QDialog {{ background-color: {colors['background']}; }}
         QFrame#pitchPipePopup {{ background-color: {colors['background']}; border: 1px solid {border}; border-radius: 6px; }}
         QGroupBox {{ background: transparent; border: 1px solid {border}; border-radius: 6px; margin-top: 8px; padding-top: 8px; }}
@@ -1613,6 +1854,8 @@ class VoiceTrainApp(QMainWindow):
                 self.brightness_warning_label.setStyleSheet("font-size: 11px;")
             else:
                 self.brightness_warning_label.setStyleSheet(f"color: {warn_color}; font-size: 11px;")
+        if hasattr(self, "resonance_display"):
+            self._update_live_practice_row_heights()
         if hasattr(self, "resonance_meter"):
             self._apply_meter_theme()
         if hasattr(self, "background_pixmap"):
@@ -1693,7 +1936,23 @@ class VoiceTrainApp(QMainWindow):
 
     def _apply_meter_theme(self):
         colors = self.theme_colors
-        _, fill_hex, outline_hex = self._get_text_outline_spec()
+        explicit_enabled, fill_hex, outline_hex = self._get_text_outline_spec()
+        has_wallpaper = bool(
+            hasattr(self, "background_pixmap") and not self.background_pixmap.isNull()
+        )
+        if explicit_enabled:
+            meter_outline = outline_hex
+            crisp_meter = False
+            bottom_outline = outline_hex
+            bold_bottom = True
+        else:
+            meter_outline = (
+                DEFAULT_DARK_OUTLINE if QColor(fill_hex).lightness() >= 128 else None
+            )
+            crisp_meter = True
+            bottom_outline = DEFAULT_DARK_OUTLINE
+            bold_bottom = False
+
         for meter in (
             self.resonance_meter,
             self.weight_meter,
@@ -1704,14 +1963,26 @@ class VoiceTrainApp(QMainWindow):
                 colors["surface"],
                 fill_hex,
                 colors["accent"],
-                text_outline_color=outline_hex,
+                text_outline_color=meter_outline,
+                crisp_outline=crisp_meter,
             )
+        if hasattr(self, "breathiness_meter"):
+            self.breathiness_meter.set_theme(
+                text_outline_color=bottom_outline,
+                bold_outline=bold_bottom,
+            )
+        for lbl in getattr(self, "_bottom_outlined_labels", ()):
+            lbl.set_text_outline(bottom_outline, bold=bold_bottom)
         self.vowel_space_plot.set_theme(
             colors["surface"],
             fill_hex,
             colors["accent"],
             self.diagram_background_alpha,
             text_outline_color=outline_hex,
+            font_family=str(self.settings.get("font_family") or "").strip(),
+            font_size=int(round(float(self.settings.get("font_size", 10)))),
+            font_bold=bool(self.settings.get("font_bold", False)),
+            has_wallpaper=has_wallpaper,
         )
         if hasattr(self, "drills_tab_widget"):
             self.drills_tab_widget.set_theme(
@@ -1739,10 +2010,23 @@ class VoiceTrainApp(QMainWindow):
         else:
             self.background_pixmap = QPixmap()
         self._update_background_palette()
+        if getattr(self, "_ui_ready", False):
+            self._apply_meter_theme()
+            self._rebuild_plots()
 
     def _update_background_palette(self):
+        bg_key = (
+            self.width(),
+            self.height(),
+            self.background_pixmap.cacheKey() if not self.background_pixmap.isNull() else 0,
+            self.theme_colors.get("background"),
+        )
+        if bg_key == getattr(self, "_cached_bg_key", None):
+            return
+        self._cached_bg_key = bg_key
         palette = self.palette()
         if self.background_pixmap.isNull():
+            self._cached_bg_pixmap = QPixmap()
             background = QBrush(QColor(self.theme_colors["background"]))
         else:
             scaled = self.background_pixmap.scaled(
@@ -1753,6 +2037,7 @@ class VoiceTrainApp(QMainWindow):
             cropped = scaled.copy(
                 x_offset, y_offset, self.width(), self.height()
             )
+            self._cached_bg_pixmap = cropped
             background = QBrush(cropped)
         palette.setBrush(QPalette.Window, background)
         self.setPalette(palette)
@@ -1819,15 +2104,26 @@ class VoiceTrainApp(QMainWindow):
             1, int(round(float(self.settings["trail_seconds"]) * 1000 / self.update_interval_ms))
         )
         self.scatter_history = deque(self.scatter_history, maxlen=trail_points)
+        if hasattr(self, "spec_ring_buffer"):
+            self.spec_ring_buffer.reconfigure(
+                sample_rate=self.sample_rate,
+                display_seconds=self.display_seconds,
+                n_fft=self.spec_n_fft,
+                hop_length=self.hop_length,
+                max_freq=self.max_freq,
+            )
+            self.max_freq_bin = self.spec_ring_buffer.n_freq_bins
 
     def _load_settings(self):
         settings = dict(DEFAULT_SETTINGS)
+        self._saved_ref_mode_explicit = False
         if os.path.exists(self.settings_path):
             try:
                 with open(self.settings_path, "r", encoding="utf-8") as f:
                     saved = json.load(f)
                 if not isinstance(saved, dict):
                     raise ValueError("Settings file must contain a JSON object.")
+                self._saved_ref_mode_explicit = "brightness_ref_mode" in saved
                 settings.update(saved)
             except (OSError, ValueError, TypeError) as exc:
                 print(f"Settings could not be loaded; defaults are in use: {exc}")
@@ -2065,8 +2361,11 @@ class VoiceTrainApp(QMainWindow):
                 f"Microphone calibration status: {status}. Measurements may not be comparable."
             )
             self.baseline_profile_mismatch_label.setText(message)
+            self.baseline_profile_mismatch_label.setToolTip(message)
             self.baseline_profile_mismatch_label.setVisible(show_warning)
             self.calibrate_new_mic_profile_button.setVisible(show_warning)
+            if hasattr(self, "mic_profile_status_row_widget"):
+                self.mic_profile_status_row_widget.setVisible(show_warning)
 
     def _activate_baseline_profile(self, profile_id):
         if not profile_id or not hasattr(self, "baseline_store"):
@@ -2075,6 +2374,15 @@ class VoiceTrainApp(QMainWindow):
         self.active_baseline_profile_id = profile_id
         profile = get_profile(self.baseline_store, profile_id)
         self.baselines = dict(profile["baselines"])
+        if (
+            hasattr(self, "ref_mode_combo")
+            and self._has_multi_vowel_calibration(self.baselines)
+            and self.ref_mode_combo.currentText() == "Ref: Speaking"
+        ):
+            self.ref_mode_combo.blockSignals(True)
+            self.ref_mode_combo.setCurrentText("Ref: Auto (Vowel-Aware)")
+            self.ref_mode_combo.blockSignals(False)
+            self.settings["brightness_ref_mode"] = "Ref: Auto (Vowel-Aware)"
         self._set_baseline_profile_status(profile)
         self.baseline_store = save_profile_store(
             self.baselines_path, self.baseline_store
@@ -2083,8 +2391,8 @@ class VoiceTrainApp(QMainWindow):
         self.vowel_space_plot.set_baselines(self.baselines)
         self._refresh_baseline_marker()
         self._update_2d_plot()
-        self.resonance_display.setText(self._baseline_status_text())
-        self.weight_display.setText(self._weight_status_text())
+        self._set_brightness_readout(self._baseline_status_text())
+        self._set_weight_readout(self._weight_status_text())
         self._refresh_brightness_compatibility_warning()
         if hasattr(self, "drills_tab_widget"):
             self.drills_tab_widget.sync_baselines(self.baselines)
@@ -2273,8 +2581,8 @@ class VoiceTrainApp(QMainWindow):
         self._apply_meter_targets()
         self.vowel_space_plot.set_baselines(self.baselines)
         self._refresh_baseline_marker()
-        self.resonance_display.setText(self._baseline_status_text())
-        self.weight_display.setText(self._weight_status_text())
+        self._set_brightness_readout(self._baseline_status_text())
+        self._set_weight_readout(self._weight_status_text())
         self._refresh_brightness_compatibility_warning()
         self._rebuild_plots()
         self._update_2d_plot()
@@ -2336,16 +2644,135 @@ class VoiceTrainApp(QMainWindow):
         )
         return resolved.get("entry"), resolved.get("tag")
 
+    def _has_multi_vowel_calibration(self, baselines=None):
+        baselines = self.baselines if baselines is None else baselines
+        if not isinstance(baselines, dict):
+            return False
+        count = 0
+        for key in ("vowel_a", "vowel_i", "vowel_u"):
+            entry = baselines.get(key)
+            if not isinstance(entry, dict):
+                continue
+            f1, f2 = entry.get("f1"), entry.get("f2")
+            try:
+                if f1 is not None and f2 is not None and np.isfinite(float(f1)) and np.isfinite(float(f2)) and float(f1) > 0 and float(f2) > 0:
+                    count += 1
+            except (TypeError, ValueError):
+                continue
+        return count >= 2
+
+    def _effective_resonance_metric(self):
+        pref = str(self.settings.get("resonance_metric", "delta_f"))
+        if pref == "centroid" or not HAS_PARSELMOUTH:
+            return "centroid"
+        if isinstance(self.baselines, dict) and self.baselines:
+            has_df = any(
+                entry_delta_f(v) is not None
+                for v in self.baselines.values()
+                if isinstance(v, dict)
+            )
+            if not has_df:
+                return "centroid"
+        return "delta_f"
+
+    def _update_brightness_subtitle(self):
+        if not hasattr(self, "brightness_subtitle_label"):
+            return
+        text = (
+            "Formant-spacing resonance (ΔF) relative to your calibrated reference."
+            if self._effective_resonance_metric() == "delta_f"
+            else "Spectral brightness estimate relative to your calibrated reference."
+        )
+        self.brightness_subtitle_label.setText(text)
+        self.brightness_subtitle_label.setToolTip(text)
+
+    @staticmethod
+    def _set_label_if_changed(label, text, tooltip=None):
+        if label.text() != text:
+            label.setText(text)
+        tip = tooltip if tooltip is not None else text
+        if label.toolTip() != tip:
+            label.setToolTip(tip)
+
+    def _set_brightness_readout(self, text, tooltip=None):
+        self._set_label_if_changed(self.resonance_display, text, tooltip)
+
+    def _set_brightness_quality(self, text, tooltip=None):
+        self._set_label_if_changed(self.brightness_quality_label, text, tooltip)
+
+    def _set_brightness_diagnostics(self, text, tooltip=None):
+        self._set_label_if_changed(self.brightness_diagnostics_label, text, tooltip)
+
+    def _set_weight_readout(self, text, tooltip=None):
+        self._set_label_if_changed(self.weight_display, text, tooltip)
+
+    def _set_melody_readout(self, text, tooltip=None):
+        self._set_label_if_changed(self.melody_display, text, tooltip)
+
+    def _update_live_practice_row_heights(self):
+        if not hasattr(self, "resonance_display"):
+            return
+        line_h = max(14, self.resonance_display.fontMetrics().lineSpacing())
+        single_h = max(20, line_h + 4)
+        two_line_h = max(36, 2 * line_h + 4)
+        meter_h = max(30, single_h + 4)
+        sub_h = max(18, self.brightness_subtitle_label.fontMetrics().lineSpacing() + 2)
+
+        self.resonance_display.setFixedSize(230, two_line_h)
+        self.resonance_meter.setFixedHeight(meter_h)
+        self.brightness_subtitle_label.setFixedHeight(sub_h)
+        self.brightness_quality_label.setFixedHeight(sub_h)
+        self.brightness_diagnostics_label.setFixedHeight(single_h)
+        self.brightness_warning_label.setFixedHeight(sub_h)
+
+        self.weight_meter.setFixedHeight(meter_h)
+        self.weight_display.setFixedSize(230, meter_h)
+        self.breathiness_meter.setFixedHeight(meter_h)
+        self.melody_meter.setFixedHeight(meter_h)
+        self.melody_display.setFixedSize(230, meter_h)
+
+        self.pitch_display.setFixedHeight(single_h)
+        self.formant_display.setFixedHeight(single_h)
+        self.confidence_display.setFixedHeight(single_h)
+        self.baseline_profile_mismatch_label.setFixedHeight(single_h)
+
+        gate_w = max(
+            132,
+            self.noise_gate_value_label.fontMetrics().horizontalAdvance(
+                "0.050 RMS (-60 dBFS)"
+            )
+            + 10,
+        )
+        self.noise_gate_value_label.setFixedSize(gate_w, single_h)
+
+    def _apply_practice_splitter_sizes(self):
+        if not hasattr(self, "practice_main_splitter") or not hasattr(
+            self, "bottom_backdrop_frame"
+        ):
+            return
+        total = self.practice_main_splitter.height()
+        if total <= 0:
+            total = max(400, self.height() - 110)
+        needed_bottom = self.bottom_backdrop_frame.sizeHint().height() + 4
+        if total >= 500:
+            max_bottom = max(120, total - 260)
+        else:
+            max_bottom = max(120, int(total * 0.48))
+        bottom_h = max(120, min(needed_bottom, max_bottom))
+        top_h = max(120, total - bottom_h)
+        self.practice_main_splitter.setSizes([top_h, bottom_h])
+
     def _baseline_status_text(self):
+        prefix = "Resonance" if self._effective_resonance_metric() == "delta_f" else "Brightness"
         if not self.baselines:
-            return "Brightness: -- Hz (Run Calibration Wizard)"
+            return f"{prefix}: --\nRun Calibration Wizard"
         calibrated = [
             tag for key, tag in (
                 ("vowel_a", "/a/"), ("vowel_i", "/i/"), ("vowel_u", "/u/"), ("speaking", "spk")
             )
             if key in self.baselines
         ]
-        return f"Brightness: -- Hz ({', '.join(calibrated)})"
+        return f"{prefix}: --\nCalibrated: {', '.join(calibrated)}"
 
     def _weight_status_text(self):
         has_weight = any(
@@ -2390,13 +2817,12 @@ class VoiceTrainApp(QMainWindow):
         self.practice_layout.addWidget(self.reading_prompts_widget)
         self.reading_prompt_panel.setVisible(False)
 
-        self.figure = Figure()
-        self.canvas = FigureCanvas(self.figure)
-        _configure_transparent_canvas(self.canvas)
-        self.canvas.setMinimumSize(180, 120)
         self.practice_plot_splitter = QSplitter(Qt.Horizontal)
+        self.practice_plot_splitter.setSizePolicy(
+            QSizePolicy.Expanding, QSizePolicy.Expanding
+        )
         self.practice_plot_splitter.setChildrenCollapsible(False)
-        self.practice_plot_splitter.addWidget(self.canvas)
+        self.practice_plot_splitter.addWidget(self.live_plots)
         self.practice_plot_splitter.addWidget(self.vowel_space_plot)
         self.practice_plot_splitter.setStretchFactor(0, 3)
         self.practice_plot_splitter.setStretchFactor(1, 1)
@@ -2405,59 +2831,101 @@ class VoiceTrainApp(QMainWindow):
         bottom_panel.setObjectName("practiceBottomPanel")
         bottom_panel.setAutoFillBackground(False)
         bottom_panel.setStyleSheet("#practiceBottomPanel { background: transparent; }")
-        bottom_layout = QVBoxLayout(bottom_panel)
-        bottom_layout.setContentsMargins(0, 0, 0, 0)
+        bottom_outer_layout = QVBoxLayout(bottom_panel)
+        bottom_outer_layout.setContentsMargins(0, 0, 0, 0)
 
-        noise_gate_layout = QHBoxLayout()
-        noise_gate_layout.addWidget(QLabel("Noise Gate:"))
+        self.bottom_backdrop_frame = QFrame()
+        self.bottom_backdrop_frame.setObjectName("practiceBottomBackdrop")
+        self.bottom_backdrop_frame.setAttribute(Qt.WA_StyledBackground, True)
+        bottom_layout = QVBoxLayout(self.bottom_backdrop_frame)
+        bottom_layout.setContentsMargins(8, 6, 8, 6)
+        bottom_layout.setSpacing(4)
+        bottom_outer_layout.addWidget(self.bottom_backdrop_frame)
+
+        self.noise_gate_widget = QWidget()
+        self.noise_gate_widget.setSizePolicy(
+            QSizePolicy.Expanding, QSizePolicy.Fixed
+        )
+        noise_gate_layout = QHBoxLayout(self.noise_gate_widget)
+        noise_gate_layout.setContentsMargins(0, 0, 0, 0)
+        lbl_noise_gate = OutlinedLabel("Noise Gate:")
+        lbl_noise_gate.setFixedWidth(96)
+        lbl_noise_gate.setWordWrap(False)
+        lbl_noise_gate.setAlignment(Qt.AlignVCenter | Qt.AlignLeft)
+        noise_gate_layout.addWidget(lbl_noise_gate)
         self.noise_gate_slider.setToolTip(
             "Adjust the RMS level required for a segment to count as speech."
         )
         noise_gate_layout.addWidget(self.noise_gate_slider, stretch=1)
+        self.noise_gate_value_label.setWordWrap(False)
+        self.noise_gate_value_label.setSizePolicy(
+            QSizePolicy.Fixed, QSizePolicy.Fixed
+        )
+        self.noise_gate_value_label.setAlignment(Qt.AlignVCenter | Qt.AlignLeft)
         noise_gate_layout.addWidget(self.noise_gate_value_label)
         noise_gate_layout.addWidget(self.input_level_meter, stretch=1)
-        bottom_layout.addLayout(noise_gate_layout)
+        bottom_layout.addWidget(self.noise_gate_widget)
 
         # Brightness meter bar + dedicated controls/diagnostics
         self.meter_widget = QWidget()
+        self.meter_widget.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         meter_vbox = QVBoxLayout(self.meter_widget)
         meter_vbox.setContentsMargins(0, 0, 0, 0)
         meter_vbox.setSpacing(2)
 
         meter_layout = QHBoxLayout()
         meter_layout.setContentsMargins(0, 0, 0, 0)
-        bright_label_col = QVBoxLayout()
-        bright_label_col.setContentsMargins(0, 0, 0, 0)
-        bright_label_col.setSpacing(0)
-        lbl_bright = QLabel("Brightness:")
+        lbl_bright = OutlinedLabel("Brightness:")
         lbl_bright.setStyleSheet("font-weight: bold;")
-        lbl_bright.setFixedWidth(92)
-        bright_label_col.addWidget(lbl_bright)
-        self.resonance_display.setMinimumWidth(160)
-        self.resonance_display.setWordWrap(True)
-        meter_layout.addLayout(bright_label_col)
+        lbl_bright.setFixedWidth(96)
+        lbl_bright.setWordWrap(False)
+        lbl_bright.setAlignment(Qt.AlignVCenter | Qt.AlignLeft)
+        self.resonance_display.setWordWrap(False)
+        self.resonance_display.setAlignment(Qt.AlignVCenter | Qt.AlignLeft)
+        self.resonance_display.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        meter_layout.addWidget(lbl_bright)
         meter_layout.addWidget(self.resonance_meter, stretch=1)
         meter_layout.addWidget(self.resonance_display)
         meter_vbox.addLayout(meter_layout)
 
-        self.brightness_subtitle_label.setWordWrap(True)
-        self.brightness_quality_label.setWordWrap(True)
-        self.brightness_diagnostics_label.setWordWrap(True)
+        self.brightness_subtitle_label.setWordWrap(False)
+        self.brightness_subtitle_label.setSizePolicy(
+            QSizePolicy.Ignored, QSizePolicy.Fixed
+        )
+        self.brightness_quality_label.setWordWrap(False)
+        self.brightness_quality_label.setAlignment(Qt.AlignVCenter | Qt.AlignRight)
+        self.brightness_quality_label.setSizePolicy(
+            QSizePolicy.Ignored, QSizePolicy.Fixed
+        )
+        self.brightness_diagnostics_label.setWordWrap(False)
+        self.brightness_diagnostics_label.setSizePolicy(
+            QSizePolicy.Ignored, QSizePolicy.Fixed
+        )
+        self.brightness_warning_label.setWordWrap(False)
+        self.brightness_warning_label.setSizePolicy(
+            QSizePolicy.Ignored, QSizePolicy.Fixed
+        )
 
         brightness_info_row_1 = QHBoxLayout()
         brightness_info_row_1.setContentsMargins(0, 0, 0, 0)
+        brightness_info_row_1.setSpacing(8)
         brightness_info_row_1.addWidget(self.brightness_subtitle_label, stretch=1)
-        brightness_info_row_1.addWidget(self.brightness_quality_label)
+        brightness_info_row_1.addWidget(self.brightness_quality_label, stretch=1)
         meter_vbox.addLayout(brightness_info_row_1)
 
-        brightness_info_row_2 = QHBoxLayout()
+        self.brightness_controls_row_widget = QWidget()
+        self.brightness_controls_row_widget.setSizePolicy(
+            QSizePolicy.Expanding, QSizePolicy.Fixed
+        )
+        brightness_info_row_2 = QHBoxLayout(self.brightness_controls_row_widget)
         brightness_info_row_2.setContentsMargins(0, 0, 0, 0)
+        brightness_info_row_2.addWidget(self.resonance_metric_combo)
         brightness_info_row_2.addWidget(self.brightness_mode_combo)
         brightness_info_row_2.addWidget(self.brightness_graph_scale_combo)
         brightness_info_row_2.addWidget(self.brightness_diagnostics_checkbox)
         brightness_info_row_2.addWidget(self.brightness_check_button)
         brightness_info_row_2.addStretch(1)
-        meter_vbox.addLayout(brightness_info_row_2)
+        meter_vbox.addWidget(self.brightness_controls_row_widget)
         meter_vbox.addWidget(self.brightness_diagnostics_label)
         meter_vbox.addWidget(self.brightness_warning_label)
 
@@ -2467,16 +2935,22 @@ class VoiceTrainApp(QMainWindow):
 
         # Vocal Weight Estimate meter bar
         self.weight_meter_widget = QWidget()
+        self.weight_meter_widget.setSizePolicy(
+            QSizePolicy.Expanding, QSizePolicy.Fixed
+        )
         weight_layout = QHBoxLayout(self.weight_meter_widget)
         weight_layout.setContentsMargins(0, 0, 0, 0)
-        lbl_weight = QLabel("Weight Est.:")
-        lbl_weight.setFixedWidth(78)
+        lbl_weight = OutlinedLabel("Weight Est.:")
+        lbl_weight.setFixedWidth(96)
+        lbl_weight.setWordWrap(False)
+        lbl_weight.setAlignment(Qt.AlignVCenter | Qt.AlignLeft)
         lbl_weight.setToolTip(
             "Uses calibrated formant-corrected H1*-H2* when available; "
             "older baselines retain the previous spectral-tilt estimate."
         )
-        self.weight_display.setMinimumWidth(130)
-        self.weight_display.setMaximumWidth(260)
+        self.weight_display.setWordWrap(False)
+        self.weight_display.setAlignment(Qt.AlignVCenter | Qt.AlignLeft)
+        self.weight_display.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         weight_layout.addWidget(lbl_weight)
         weight_layout.addWidget(self.weight_meter, stretch=1)
         weight_layout.addWidget(self.weight_display)
@@ -2485,22 +2959,33 @@ class VoiceTrainApp(QMainWindow):
 
         # Breathiness estimate combines harmonicity with relative input level.
         self.breathiness_meter_widget = QWidget()
+        self.breathiness_meter_widget.setSizePolicy(
+            QSizePolicy.Expanding, QSizePolicy.Fixed
+        )
         breathiness_layout = QHBoxLayout(self.breathiness_meter_widget)
         breathiness_layout.setContentsMargins(0, 0, 0, 0)
-        lbl_breathiness = QLabel("Breathiness:")
-        lbl_breathiness.setFixedWidth(78)
+        lbl_breathiness = OutlinedLabel("Breathiness:")
+        lbl_breathiness.setFixedWidth(96)
+        lbl_breathiness.setWordWrap(False)
+        lbl_breathiness.setAlignment(Qt.AlignVCenter | Qt.AlignLeft)
         breathiness_layout.addWidget(lbl_breathiness)
         breathiness_layout.addWidget(self.breathiness_meter, stretch=1)
         bottom_layout.addWidget(self.breathiness_meter_widget)
 
         # Melody / Intonation meter bar
         self.melody_meter_widget = QWidget()
+        self.melody_meter_widget.setSizePolicy(
+            QSizePolicy.Expanding, QSizePolicy.Fixed
+        )
         melody_layout = QHBoxLayout(self.melody_meter_widget)
         melody_layout.setContentsMargins(0, 0, 0, 0)
-        lbl_melody = QLabel("Melody:")
-        lbl_melody.setFixedWidth(78)
-        self.melody_display.setMinimumWidth(130)
-        self.melody_display.setMaximumWidth(260)
+        lbl_melody = OutlinedLabel("Melody:")
+        lbl_melody.setFixedWidth(96)
+        lbl_melody.setWordWrap(False)
+        lbl_melody.setAlignment(Qt.AlignVCenter | Qt.AlignLeft)
+        self.melody_display.setWordWrap(False)
+        self.melody_display.setAlignment(Qt.AlignVCenter | Qt.AlignLeft)
+        self.melody_display.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         melody_layout.addWidget(lbl_melody)
         melody_layout.addWidget(self.melody_meter, stretch=1)
         melody_layout.addWidget(self.melody_display)
@@ -2508,10 +2993,15 @@ class VoiceTrainApp(QMainWindow):
         self.melody_meter_widget.setVisible(self.settings["show_melody_meter"])
 
         # Controls + Live Readouts
+        self.pitch_display.setWordWrap(False)
         self.pitch_display.setAlignment(Qt.AlignCenter)
+        self.pitch_display.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        self.formant_display.setWordWrap(False)
         self.formant_display.setAlignment(Qt.AlignCenter)
+        self.formant_display.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        self.confidence_display.setWordWrap(False)
         self.confidence_display.setAlignment(Qt.AlignCenter)
-        self.confidence_display.setWordWrap(True)
+        self.confidence_display.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         self.confidence_display.setToolTip(
             "CPP is a single-frame cepstral peak-prominence estimate, not standardized CPPS "
             "or a confidence probability. H1*-H2* is formant-corrected when reliable "
@@ -2521,49 +3011,113 @@ class VoiceTrainApp(QMainWindow):
             QComboBox.AdjustToMinimumContentsLengthWithIcon
         )
         self.ref_mode_combo.setMinimumContentsLength(12)
+        self.manual_record_timer_label.setWordWrap(False)
+        self.echo_status_label.setWordWrap(False)
 
-        control_buttons_row = QHBoxLayout()
-        control_buttons_row.addWidget(self.record_button)
-        control_buttons_row.addWidget(self.capture_mode_combo)
-        control_buttons_row.addWidget(self.manual_record_timer_label)
-        control_buttons_row.addWidget(self.calibrate_button)
-        control_buttons_row.addWidget(QLabel("Mic:"))
-        control_buttons_row.addWidget(self.baseline_profile_combo)
-        control_buttons_row.addWidget(self.baseline_profile_actions_button)
-        control_buttons_row.addWidget(QLabel("Target:"))
-        control_buttons_row.addWidget(self.toolbar_target_profile_combo)
-        control_buttons_row.addWidget(self.ref_mode_combo)
-        control_buttons_row.addWidget(self.replay_last_button)
-        control_buttons_row.addWidget(self.dont_save_checkbox)
-        control_buttons_row.addWidget(self.echo_practice_checkbox)
-        control_buttons_row.addWidget(self.echo_status_label)
+        self.control_buttons_row_1_widget = QWidget()
+        self.control_buttons_row_1_widget.setSizePolicy(
+            QSizePolicy.Expanding, QSizePolicy.Fixed
+        )
+        control_buttons_row_1 = QHBoxLayout(self.control_buttons_row_1_widget)
+        control_buttons_row_1.setContentsMargins(0, 0, 0, 0)
+        control_buttons_row_1.setSpacing(6)
+        control_buttons_row_1.addWidget(self.record_button)
+        control_buttons_row_1.addWidget(self.capture_mode_combo)
+        control_buttons_row_1.addWidget(self.manual_record_timer_label)
+        control_buttons_row_1.addWidget(self.replay_last_button)
+        control_buttons_row_1.addWidget(self.dont_save_checkbox)
+        control_buttons_row_1.addWidget(self.echo_practice_checkbox)
+        control_buttons_row_1.addWidget(self.echo_status_label)
         pitch_pipe_group = QHBoxLayout()
         pitch_pipe_group.setSpacing(1)
         pitch_pipe_group.addWidget(self.pitch_pipe_button)
         pitch_pipe_group.addWidget(self.pitch_pipe_options_button)
-        control_buttons_row.addLayout(pitch_pipe_group)
-        control_buttons_row.addStretch(1)
+        control_buttons_row_1.addLayout(pitch_pipe_group)
+        control_buttons_row_1.addStretch(1)
 
-        control_readouts_row = QHBoxLayout()
+        self.control_buttons_row_2_widget = QWidget()
+        self.control_buttons_row_2_widget.setSizePolicy(
+            QSizePolicy.Expanding, QSizePolicy.Fixed
+        )
+        control_buttons_row_2 = QHBoxLayout(self.control_buttons_row_2_widget)
+        control_buttons_row_2.setContentsMargins(0, 0, 0, 0)
+        control_buttons_row_2.setSpacing(6)
+        control_buttons_row_2.addWidget(self.calibrate_button)
+        lbl_mic = OutlinedLabel("Mic:")
+        control_buttons_row_2.addWidget(lbl_mic)
+        control_buttons_row_2.addWidget(self.baseline_profile_combo)
+        control_buttons_row_2.addWidget(self.baseline_profile_actions_button)
+        lbl_target = OutlinedLabel("Target:")
+        control_buttons_row_2.addWidget(lbl_target)
+        control_buttons_row_2.addWidget(self.toolbar_target_profile_combo)
+        control_buttons_row_2.addWidget(self.ref_mode_combo)
+        control_buttons_row_2.addStretch(1)
+
+        self._bottom_outlined_labels = (
+            self.pitch_display,
+            self.formant_display,
+            self.confidence_display,
+            self.resonance_display,
+            self.weight_display,
+            self.melody_display,
+            self.brightness_subtitle_label,
+            self.brightness_quality_label,
+            self.brightness_diagnostics_label,
+            self.brightness_warning_label,
+            self.baseline_profile_mismatch_label,
+            self.noise_gate_value_label,
+            lbl_noise_gate,
+            lbl_bright,
+            lbl_weight,
+            lbl_breathiness,
+            lbl_melody,
+            lbl_mic,
+            lbl_target,
+        )
+
+        self.mic_profile_status_row_widget = QWidget()
+        self.mic_profile_status_row_widget.setSizePolicy(
+            QSizePolicy.Expanding, QSizePolicy.Fixed
+        )
+        mic_profile_status_row = QHBoxLayout(self.mic_profile_status_row_widget)
+        mic_profile_status_row.setContentsMargins(0, 0, 0, 0)
+        self.baseline_profile_mismatch_label.setWordWrap(False)
+        self.baseline_profile_mismatch_label.setSizePolicy(
+            QSizePolicy.Ignored, QSizePolicy.Fixed
+        )
+        mic_profile_status_row.addWidget(self.baseline_profile_mismatch_label, 1)
+        mic_profile_status_row.addWidget(self.calibrate_new_mic_profile_button)
+        self.mic_profile_status_row_widget.setVisible(
+            not self.baseline_profile_mismatch_label.isHidden()
+        )
+
+        self.control_readouts_row_widget = QWidget()
+        self.control_readouts_row_widget.setSizePolicy(
+            QSizePolicy.Expanding, QSizePolicy.Fixed
+        )
+        control_readouts_row = QHBoxLayout(self.control_readouts_row_widget)
+        control_readouts_row.setContentsMargins(0, 0, 0, 0)
         control_readouts_row.addWidget(self.pitch_display, stretch=1)
         control_readouts_row.addWidget(self.formant_display, stretch=1)
         control_readouts_row.addWidget(self.confidence_display, stretch=1)
 
-        bottom_layout.addLayout(control_buttons_row)
-        mic_profile_status_row = QHBoxLayout()
-        mic_profile_status_row.addWidget(self.baseline_profile_mismatch_label, 1)
-        mic_profile_status_row.addWidget(self.calibrate_new_mic_profile_button)
-        bottom_layout.addLayout(mic_profile_status_row)
-        bottom_layout.addLayout(control_readouts_row)
+        bottom_layout.addWidget(self.control_buttons_row_1_widget)
+        bottom_layout.addWidget(self.control_buttons_row_2_widget)
+        bottom_layout.addWidget(self.mic_profile_status_row_widget)
+        bottom_layout.addWidget(self.control_readouts_row_widget)
+        bottom_layout.addStretch(1)
 
+        self.practice_bottom_panel = bottom_panel
+        self.practice_bottom_scroll = _wrap_tab_scrollable(bottom_panel)
         self.practice_main_splitter = QSplitter(Qt.Vertical)
         self.practice_main_splitter.setChildrenCollapsible(False)
         self.practice_main_splitter.addWidget(self.practice_plot_splitter)
-        self.practice_main_splitter.addWidget(_wrap_tab_scrollable(bottom_panel))
+        self.practice_main_splitter.addWidget(self.practice_bottom_scroll)
         self.practice_main_splitter.setStretchFactor(0, 3)
         self.practice_main_splitter.setStretchFactor(1, 1)
         self.practice_layout.addWidget(self.practice_main_splitter, stretch=1)
         self._apply_prompt_position()
+        self._update_live_practice_row_heights()
 
         self.tabs.addTab(_wrap_tab_scrollable(practice_tab), "Live Practice")
         self.tabs.setTabToolTip(0, "Live Practice (Ctrl+1)")
@@ -3120,322 +3674,65 @@ class VoiceTrainApp(QMainWindow):
         self.calendar_canvas.setToolTip("")
 
     def _rebuild_plots(self):
-        self.figure.clear()
-        self.figure.set_facecolor(self._diagram_background_rgba("background"))
-        self.ax_spec = self.spec_img = None
-        self.f1_line = self.f2_line = self.f3_line = None
-        self.ax_pitch = self.pitch_line = None
-        self.ax_brightness = self.brightness_raw_line = self.brightness_smooth_line = None
-        self.brightness_ref_line = None
-        self.ax_2d = self.baseline_hline = self.baseline_marker = None
-        self.trail_scatter = self.current_dot = None
-
-        show_spec = self.settings["show_spectrogram"]
-        show_formants = self.settings["show_formants"] and HAS_PARSELMOUTH
-        show_pitch = self.settings["show_pitch"]
-        show_brightness = self.settings.get("show_brightness_graph", True)
-        show_2d = self.settings["show_2d"]
-        side_2d = self.settings["layout_2d_side"]
-        stack_order = self.settings["layout_stack_order"]
-        show_targets = (
+        active_profile = self._active_target_profile()
+        show_pitch_targets = bool(
             self.settings["show_target_zones"]
-            and self._active_target_profile().get("pitch") is not None
+            and active_profile.get("pitch") is not None
         )
+        show_res_targets = bool(
+            self.settings["show_target_zones"]
+            and active_profile.get("resonance") is not None
+        )
+        font_family = str(self.settings.get("font_family") or "").strip()
+        try:
+            font_size = int(round(float(self.settings.get("font_size", 10))))
+        except (TypeError, ValueError):
+            font_size = 10
+        font_size = max(8, min(20, font_size))
+        font_bold = bool(self.settings.get("font_bold", False))
 
-        main_modules = []
-        if stack_order == "Spectrogram Top":
-            if show_spec:
-                main_modules.append("spec")
-            if show_pitch:
-                main_modules.append("pitch")
-        else:
-            if show_pitch:
-                main_modules.append("pitch")
-            if show_spec:
-                main_modules.append("spec")
-        if show_brightness:
-            main_modules.append("brightness")
+        has_wallpaper = bool(
+            hasattr(self, "background_pixmap") and not self.background_pixmap.isNull()
+        )
+        self.live_plots.configure_layout(
+            settings=self.settings,
+            theme_colors=self.theme_colors,
+            display_seconds=self.display_seconds,
+            max_freq=self.max_freq,
+            has_parselmouth=HAS_PARSELMOUTH,
+            show_pitch_targets=show_pitch_targets,
+            show_res_targets=show_res_targets,
+            metric_mode=self._effective_resonance_metric(),
+            base_pitch_hz=self._get_display_baseline_pitch(),
+            outline_spec=self._get_text_outline_spec(),
+            font_spec={
+                "family": font_family,
+                "size": font_size,
+                "bold": font_bold,
+            },
+            opacity=self.diagram_background_alpha,
+            has_wallpaper=has_wallpaper,
+        )
+        self.vowel_space_plot.setVisible(
+            bool(self.settings.get("show_vowel_space", True))
+        )
+        self.live_plots.update_spectrogram(
+            self.spec_ring_buffer.buffer, self.display_seconds, self.max_freq
+        )
+        self.live_plots.update_formants(
+            self.pitch_times, self.f1_history, self.f2_history, self.f3_history
+        )
+        self.live_plots.update_pitch(self.pitch_times, self.pitch_history)
+        self._update_brightness_graph_lines()
+        self._update_2d_plot()
 
-        if not main_modules and not show_2d:
-            self.canvas.draw_idle()
-            return
-
-        def _row_ratios(modules):
-            if len(modules) == 3:
-                return [1.8 if m == "spec" else 1.0 if m == "pitch" else 1.1 for m in modules]
-            if len(modules) == 2:
-                return [2.0 if m == "spec" else 1.1 for m in modules]
-            return [1.0]
-
-        if main_modules and show_2d:
-            if side_2d in ("Right", "Left"):
-                n_rows = len(main_modules)
-                height_ratios = _row_ratios(main_modules)
-                width_ratios = [1.6, 1.0] if side_2d == "Right" else [1.0, 1.6]
-                gs = self.figure.add_gridspec(
-                    n_rows, 2,
-                    width_ratios=width_ratios,
-                    height_ratios=height_ratios,
-                    hspace=0.30,
-                    wspace=0.22,
-                )
-                main_col = 0 if side_2d == "Right" else 1
-                col_2d = 1 if side_2d == "Right" else 0
-
-                axes_map = {}
-                for row_idx, mod in enumerate(main_modules):
-                    axes_map[mod] = self.figure.add_subplot(gs[row_idx, main_col])
-                self.ax_2d = self.figure.add_subplot(gs[:, col_2d])
-            else:
-                n_rows = len(main_modules) + 1
-                height_ratios = [1.3] * len(main_modules) + [1.2]
-                gs = self.figure.add_gridspec(
-                    n_rows, 1, height_ratios=height_ratios, hspace=0.35
-                )
-                axes_map = {}
-                for row_idx, mod in enumerate(main_modules):
-                    axes_map[mod] = self.figure.add_subplot(gs[row_idx, 0])
-                self.ax_2d = self.figure.add_subplot(gs[-1, 0])
-        elif main_modules:
-            n_rows = len(main_modules)
-            height_ratios = _row_ratios(main_modules)
-            gs = self.figure.add_gridspec(n_rows, 1, height_ratios=height_ratios, hspace=0.30)
-            axes_map = {mod: self.figure.add_subplot(gs[i, 0]) for i, mod in enumerate(main_modules)}
-        else:
-            axes_map = {}
-            self.ax_2d = self.figure.add_subplot(1, 1, 1)
-
-        p_min = self.settings["pitch_min"]
-        p_max = self.settings["pitch_max"]
-        all_notes = ["C2", "G2", "C3", "G3", "C4", "G4", "C5", "G5"]
-        all_freqs = librosa.note_to_hz(all_notes)
-        vis_notes = [
-            (n, f) for n, f in zip(all_notes, all_freqs) if p_min <= f <= p_max
-        ]
-        note_freqs = [f for _, f in vis_notes]
-        note_names = [n for n, _ in vis_notes]
-        note_labels = [f"{n} ({int(round(f))} Hz)" for n, f in vis_notes]
-
-        if "spec" in axes_map:
-            self.ax_spec = axes_map["spec"]
-            n_frames = 1 + self.display_samples // self.hop_length
-            empty_spec = np.full((self.max_freq_bin, n_frames), -80.0, dtype=np.float32)
-            self.spec_img = self.ax_spec.imshow(
-                empty_spec,
-                origin="lower",
-                aspect="auto",
-                extent=[0, self.display_seconds, 0, self.max_freq],
-                cmap="magma",
-                vmin=-80.0,
-                vmax=0.0,
-            )
-            self.ax_spec.set_ylim(0, self.max_freq)
-            self.ax_spec.set_xlim(0, self.display_seconds)
-
-            if show_formants:
-                (self.f1_line,) = self.ax_spec.plot(
-                    self.pitch_times, list(self.f1_history),
-                    color="#00f5d4", linewidth=2.0, label="F1", zorder=4,
-                )
-                (self.f2_line,) = self.ax_spec.plot(
-                    self.pitch_times, list(self.f2_history),
-                    color="#9ef01a", linewidth=2.0, label="F2", zorder=4,
-                )
-                (self.f3_line,) = self.ax_spec.plot(
-                    self.pitch_times, list(self.f3_history),
-                    color="#ffffff", linewidth=1.8, alpha=0.85, label="F3", zorder=4,
-                )
-                self.ax_spec.legend(
-                    loc="upper right",
-                    ncol=3,
-                    fontsize=8,
-                    framealpha=0.55,
-                    facecolor=self.theme_colors["surface"],
-                    labelcolor=self.theme_colors["text"],
-                )
-
-            title_suffix = " + Formants" if show_formants else ""
-            self.ax_spec.set_title(f"Spectrogram{title_suffix} ({self.display_seconds}s)")
-            self.ax_spec.set_ylabel("Frequency (Hz)")
-            if main_modules[-1] == "spec":
-                self.ax_spec.set_xlabel("Time (s)")
-            else:
-                self.ax_spec.tick_params(labelbottom=False)
-
-        if "pitch" in axes_map:
-            self.ax_pitch = axes_map["pitch"]
-            if show_targets:
-                tp_min = self.settings["target_pitch_min"]
-                tp_max = self.settings["target_pitch_max"]
-                self.ax_pitch.axhspan(
-                    tp_min, tp_max, facecolor="#06d6a0", alpha=0.16, zorder=1
-                )
-                self.ax_pitch.axhline(
-                    tp_min, color="#06d6a0", linestyle="--", linewidth=1.0, alpha=0.6, zorder=1
-                )
-                self.ax_pitch.axhline(
-                    tp_max, color="#06d6a0", linestyle="--", linewidth=1.0, alpha=0.6, zorder=1
-                )
-
-            (self.pitch_line,) = self.ax_pitch.plot(
-                self.pitch_times,
-                list(self.pitch_history),
-                color="#00b4d8",
-                linewidth=2.5,
-                zorder=3,
-            )
-            self.ax_pitch.set_title(f"Pitch Contour ({self.display_seconds}s)")
-            self.ax_pitch.set_ylabel("Pitch")
-            self.ax_pitch.set_xlim(0, self.display_seconds)
-            self.ax_pitch.set_yscale("log")
-            self.ax_pitch.set_ylim(p_min, p_max)
-            self.ax_pitch.set_yticks(note_freqs)
-            self.ax_pitch.set_yticklabels(note_labels)
-            self.ax_pitch.minorticks_off()
-            self.ax_pitch.grid(True, axis="y", linestyle="--", alpha=0.4)
-            if main_modules[-1] == "pitch":
-                self.ax_pitch.set_xlabel("Time (s)")
-            else:
-                self.ax_pitch.tick_params(labelbottom=False)
-
-        if "brightness" in axes_map:
-            self.ax_brightness = axes_map["brightness"]
-            b_mode = self.settings.get("brightness_mode", BRIGHTNESS_MODE_VOICED)
-            b_mode_title = "Voiced" if b_mode == BRIGHTNESS_MODE_VOICED else "Whole Speech"
-            b_scale = self.settings.get("brightness_graph_scale", "relative")
-            show_b_targets = (
-                self.settings["show_target_zones"]
-                and self._active_target_profile().get("resonance") is not None
-            )
-            if b_scale == "relative":
-                r_max = float(self.settings["resonance_range"])
-                if show_b_targets:
-                    tr_min = float(self.settings["target_res_min"])
-                    tr_max = float(self.settings["target_res_max"])
-                    self.ax_brightness.axhspan(
-                        tr_min, tr_max, facecolor="#06d6a0", alpha=0.16, zorder=1
-                    )
-                    self.ax_brightness.axhline(
-                        tr_min, color="#06d6a0", linestyle="--", linewidth=1.0, alpha=0.6, zorder=1
-                    )
-                    self.ax_brightness.axhline(
-                        tr_max, color="#06d6a0", linestyle="--", linewidth=1.0, alpha=0.6, zorder=1
-                    )
-                self.brightness_ref_line = self.ax_brightness.axhline(
-                    0.0, color="#888888", linestyle="--", linewidth=1.1, alpha=0.75, zorder=2
-                )
-                raw_vals = list(self.brightness_raw_pct_history)
-                smooth_vals = list(self.brightness_smooth_pct_history)
-                self.ax_brightness.set_ylim(-r_max, r_max)
-                self.ax_brightness.set_ylabel("Brightness (%)")
-            else:
-                fmin_b = float(self.settings.get("brightness_min_hz", DEFAULT_BRIGHTNESS_MIN_HZ))
-                fmax_b = float(self.settings.get("brightness_max_hz", DEFAULT_BRIGHTNESS_MAX_HZ))
-                self.brightness_ref_line = self.ax_brightness.axhline(
-                    0.0, color="#888888", linestyle="--", linewidth=1.1, alpha=0.0, zorder=2
-                )
-                raw_vals = list(self.brightness_raw_hz_history)
-                smooth_vals = list(self.brightness_smooth_hz_history)
-                self.ax_brightness.set_ylim(fmin_b, min(fmax_b, 3500.0))
-                self.ax_brightness.set_ylabel("Centroid (Hz)")
-
-            (self.brightness_raw_line,) = self.ax_brightness.plot(
-                self.pitch_times, raw_vals,
-                color="#4cc9f0", linewidth=1.1, alpha=0.45, label="Raw", zorder=3,
-            )
-            (self.brightness_smooth_line,) = self.ax_brightness.plot(
-                self.pitch_times, smooth_vals,
-                color="#ff9f1c", linewidth=2.3, alpha=0.95, label="Smoothed", zorder=4,
-            )
-            self.ax_brightness.set_title(f"Brightness — {b_mode_title} ({self.display_seconds}s)")
-            self.ax_brightness.set_xlim(0, self.display_seconds)
-            self.ax_brightness.grid(True, axis="y", linestyle="--", alpha=0.35)
-            self.ax_brightness.legend(
-                loc="upper right",
-                ncol=2,
-                fontsize=8,
-                framealpha=0.55,
-                facecolor=self.theme_colors["surface"],
-                labelcolor=self.theme_colors["text"],
-            )
-            if main_modules[-1] == "brightness":
-                self.ax_brightness.set_xlabel("Time (s)")
-            else:
-                self.ax_brightness.tick_params(labelbottom=False)
-
-        if self.ax_2d is not None:
-            r_max = self.settings["resonance_range"]
-            r_mid = r_max // 2
-            self.ax_2d.set_title(f"Pitch vs. Brightness ({self.settings['trail_seconds']}s trail)")
-            self.ax_2d.set_xlabel("Brightness Shift (%)")
-            self.ax_2d.set_ylabel("Pitch")
-            self.ax_2d.set_xlim(-r_max, r_max)
-            self.ax_2d.set_xticks([-r_max, -r_mid, 0, r_mid, r_max])
-            self.ax_2d.set_xticklabels(
-                [f"-{r_max}%\nDarker", f"-{r_mid}%", "0%\nBase", f"+{r_mid}%", f"+{r_max}%\nBrighter"]
-            )
-            self.ax_2d.set_yscale("log")
-            self.ax_2d.set_ylim(p_min, p_max)
-            self.ax_2d.set_yticks(note_freqs)
-            self.ax_2d.set_yticklabels(note_names)
-            self.ax_2d.minorticks_off()
-            self.ax_2d.grid(True, linestyle="--", alpha=0.3)
-
-            if show_targets:
-                tr_min = self.settings["target_res_min"]
-                tr_max = self.settings["target_res_max"]
-                tp_min = self.settings["target_pitch_min"]
-                tp_max = self.settings["target_pitch_max"]
-                target_rect = Rectangle(
-                    (tr_min, tp_min),
-                    tr_max - tr_min,
-                    tp_max - tp_min,
-                    facecolor="#06d6a0",
-                    alpha=0.18,
-                    edgecolor="#06d6a0",
-                    linewidth=1.5,
-                    linestyle="--",
-                    zorder=2,
-                )
-                self.ax_2d.add_patch(target_rect)
-
-            base_p = self._get_display_baseline_pitch()
-            self.ax_2d.axvline(0, color="#888888", linestyle="--", linewidth=1.2, alpha=0.7)
-            self.baseline_hline = self.ax_2d.axhline(
-                base_p if base_p else 150,
-                color="#888888",
-                linestyle="--",
-                linewidth=1.2,
-                alpha=0.7 if base_p else 0.0,
-            )
-            self.baseline_marker = self.ax_2d.scatter(
-                [0] if base_p else [],
-                [base_p] if base_p else [],
-                s=120,
-                marker="X",
-                color="#555555",
-                edgecolors="white",
-                linewidths=1.0,
-                zorder=4,
-            )
-            self.trail_scatter = self.ax_2d.scatter([], [], s=35, zorder=3)
-            self.current_dot = self.ax_2d.scatter(
-                [],
-                [],
-                s=140,
-                color="#ff9f1c",
-                edgecolors=self.theme_colors["background"],
-                linewidths=1.5,
-                zorder=5,
-            )
-            self._update_2d_plot()
-
-        for axis in self.figure.axes:
-            axis.set_facecolor(self._diagram_background_rgba("surface"))
-            for spine in axis.spines.values():
+        if hasattr(self, "rec_figure") and hasattr(self, "rec_ax"):
+            self.rec_figure.set_facecolor(self._diagram_background_rgba("background"))
+            self.rec_ax.set_facecolor(self._diagram_background_rgba("surface"))
+            for spine in self.rec_ax.spines.values():
                 spine.set_color(self.theme_colors["border"])
-            self._apply_matplotlib_text_style(axis)
-        self.canvas.draw_idle()
+            self._apply_matplotlib_text_style(self.rec_ax)
+            self.rec_canvas.draw_idle()
 
     def _refresh_brightness_compatibility_warning(self):
         if not hasattr(self, "brightness_warning_label"):
@@ -3452,13 +3749,29 @@ class VoiceTrainApp(QMainWindow):
             current_config=cfg,
         )
         if compat["warnings"]:
-            self.brightness_warning_label.setText(
-                "Baseline notice: " + " | ".join(compat["warnings"])
-            )
+            warn_text = "Baseline notice: " + " | ".join(compat["warnings"])
+            self.brightness_warning_label.setText(warn_text)
+            self.brightness_warning_label.setToolTip(warn_text)
             self.brightness_warning_label.setVisible(True)
         else:
             self.brightness_warning_label.clear()
+            self.brightness_warning_label.setToolTip("")
             self.brightness_warning_label.setVisible(False)
+
+    def _on_resonance_metric_changed(self):
+        metric = self.resonance_metric_combo.currentData()
+        if metric not in ("delta_f", "centroid"):
+            return
+        self.settings["resonance_metric"] = metric
+        self._save_settings()
+        self.brightness_hz_smooth.clear()
+        self.brightness_pct_smooth.clear()
+        self.res_shift_smooth.clear()
+        self.resonance_smoother.reset()
+        self._last_brightness_ref_tag = None
+        self._update_brightness_subtitle()
+        self._set_brightness_readout(self._baseline_status_text())
+        self._rebuild_plots()
 
     def _on_brightness_mode_changed(self):
         mode = self.brightness_mode_combo.currentData()
@@ -3469,6 +3782,7 @@ class VoiceTrainApp(QMainWindow):
         self.brightness_hz_smooth.clear()
         self.brightness_pct_smooth.clear()
         self.res_shift_smooth.clear()
+        self.resonance_smoother.reset()
         self._last_brightness_ref_tag = None
         self._pending_ref_tag = None
         self._pending_ref_count = 0
@@ -3531,6 +3845,9 @@ class VoiceTrainApp(QMainWindow):
         self.settings["calibration_wizard_height"] = dlg.height()
         if accepted:
             self.baselines = dlg.get_baselines()
+            eff_ceil = dlg.get_effective_formant_ceiling()
+            if eff_ceil is not None:
+                self.settings["formant_ceiling"] = int(round(eff_ceil))
             active_prof = get_profile(
                 self.baseline_store, getattr(self, "active_baseline_profile_id", None)
             )
@@ -3549,30 +3866,45 @@ class VoiceTrainApp(QMainWindow):
             self.res_shift_smooth.clear()
             self.brightness_hz_smooth.clear()
             self.brightness_pct_smooth.clear()
+            self.resonance_smoother.reset()
             self.weight_shift_smooth.clear()
             self.scatter_history.clear()
             self._last_brightness_ref_tag = None
             self._pending_ref_tag = None
             self._pending_ref_count = 0
+            if (
+                hasattr(self, "ref_mode_combo")
+                and self._has_multi_vowel_calibration(self.baselines)
+                and self.ref_mode_combo.currentText() == "Ref: Speaking"
+            ):
+                self.ref_mode_combo.blockSignals(True)
+                self.ref_mode_combo.setCurrentText("Ref: Auto (Vowel-Aware)")
+                self.ref_mode_combo.blockSignals(False)
+                self.settings["brightness_ref_mode"] = "Ref: Auto (Vowel-Aware)"
             self._refresh_baseline_marker()
             self._update_2d_plot()
-            self.resonance_display.setText(self._baseline_status_text())
-            self.weight_display.setText(self._weight_status_text())
+            self._update_brightness_subtitle()
+            self._set_brightness_readout(self._baseline_status_text())
+            self._set_weight_readout(self._weight_status_text())
             self._refresh_brightness_compatibility_warning()
             if hasattr(self, "drills_tab_widget"):
                 self.drills_tab_widget.sync_baselines(self.baselines)
-            self.canvas.draw_idle()
+            self._rebuild_plots()
         self._save_settings()
 
     def _on_ref_mode_changed(self):
+        if hasattr(self, "ref_mode_combo"):
+            self.settings["brightness_ref_mode"] = self.ref_mode_combo.currentText()
         self.res_shift_smooth.clear()
         self.brightness_pct_smooth.clear()
+        self.resonance_smoother.reset()
         self._last_brightness_ref_tag = None
         self._pending_ref_tag = None
         self._pending_ref_count = 0
         self.weight_shift_smooth.clear()
         self._refresh_baseline_marker()
         self.canvas.draw_idle()
+        self._save_settings()
 
     def _get_audio_devices(self):
         devices = []
@@ -3677,9 +4009,18 @@ class VoiceTrainApp(QMainWindow):
             self.res_shift_smooth = deque(
                 self.res_shift_smooth, maxlen=self.settings["resonance_smoothing"]
             )
-            b_smooth = max(1, int(self.settings.get("brightness_smoothing", 3)))
+            b_smooth = max(
+                1,
+                int(
+                    self.settings.get(
+                        "brightness_smoothing", DEFAULT_SETTINGS["brightness_smoothing"]
+                    )
+                ),
+            )
             self.brightness_hz_smooth = deque(self.brightness_hz_smooth, maxlen=b_smooth)
             self.brightness_pct_smooth = deque(self.brightness_pct_smooth, maxlen=b_smooth)
+            self.resonance_smoother.set_median_window(max(5, min(7, b_smooth)))
+            self._update_brightness_subtitle()
             b_mode_idx = self.brightness_mode_combo.findData(
                 self.settings.get("brightness_mode", BRIGHTNESS_MODE_VOICED)
             )
@@ -3752,6 +4093,7 @@ class VoiceTrainApp(QMainWindow):
         self.prompt_clear_button.clicked.connect(self._clear_reading_prompt_slot)
         self.calibrate_button.clicked.connect(self.open_calibration_wizard)
         self.ref_mode_combo.currentIndexChanged.connect(self._on_ref_mode_changed)
+        self.resonance_metric_combo.currentIndexChanged.connect(self._on_resonance_metric_changed)
         self.brightness_mode_combo.currentIndexChanged.connect(self._on_brightness_mode_changed)
         self.brightness_graph_scale_combo.currentIndexChanged.connect(
             self._on_brightness_graph_scale_changed
@@ -4081,9 +4423,6 @@ class VoiceTrainApp(QMainWindow):
         if sample_rate <= 0 or sample_rate == self.sample_rate:
             return
         self.sample_rate = sample_rate
-        self.max_freq_bin = int(
-            self.max_freq / (self.sample_rate / self.chunk_size)
-        ) + 1
         self.max_segment_samples = self.sample_rate * 10
         self.min_segment_samples = int(self.sample_rate * 0.4)
         self.silence_end_samples = int(self.sample_rate * 0.7)
@@ -4094,6 +4433,8 @@ class VoiceTrainApp(QMainWindow):
         self.vad_pre_roll = deque(maxlen=pre_roll_chunks)
         self._reset_vad()
         self._apply_history_settings()
+        if hasattr(self, "spec_ring_buffer"):
+            self.spec_ring_buffer.reset()
         self._rebuild_plots()
 
     def _configure_input_sample_rate(self):
@@ -4128,21 +4469,22 @@ class VoiceTrainApp(QMainWindow):
         self._apply_sample_rate_change(sample_rate)
         return True
 
-    def _update_formant_lines(self, f1, f2, f3):
+    def _update_formant_lines(self, f1, f2, f3, update_display=True):
         self.f1_history.append(f1)
         self.f2_history.append(f2)
         self.f3_history.append(f3)
 
-        if self.f1_line is not None:
-            self.f1_line.set_ydata(list(self.f1_history))
-            self.f2_line.set_ydata(list(self.f2_history))
-            self.f3_line.set_ydata(list(self.f3_history))
+        self.live_plots.update_formants(
+            self.pitch_times, self.f1_history, self.f2_history, self.f3_history
+        )
 
-        if HAS_PARSELMOUTH:
+        if update_display and HAS_PARSELMOUTH:
             s1 = f"{f1:.0f}" if np.isfinite(f1) else "--"
             s2 = f"{f2:.0f}" if np.isfinite(f2) else "--"
             s3 = f"{f3:.0f}" if np.isfinite(f3) else "--"
-            self.formant_display.setText(f"F1: {s1} | F2: {s2} | F3: {s3} Hz")
+            txt = f"F1: {s1} | F2: {s2} | F3: {s3} Hz"
+            if self.formant_display.text() != txt:
+                self.formant_display.setText(txt)
 
     def _count_pitch_contours(self, semitones, min_excursion=1.0):
         """Count distinct rising and falling pitch movements (>= min_excursion st)."""
@@ -5125,6 +5467,16 @@ class VoiceTrainApp(QMainWindow):
 
         with self.audio_lock:
             self.audio_chunks.append(chunk)
+            if n_samp > 0:
+                self._spec_pending_chunks.append(chunk)
+                self._spec_pending_samples += n_samp
+                while (
+                    len(self._spec_pending_chunks) > 1
+                    and self._spec_pending_samples - len(self._spec_pending_chunks[0])
+                    >= self.max_samples
+                ):
+                    removed_spec = self._spec_pending_chunks.popleft()
+                    self._spec_pending_samples -= len(removed_spec)
             if self.capture_mode == "manual":
                 max_samples = max(
                     self.sample_rate,
@@ -5150,6 +5502,64 @@ class VoiceTrainApp(QMainWindow):
                 self.total_samples -= len(removed)
         return (None, pyaudio.paContinue)
 
+    def _build_live_dsp_config(self):
+        return {
+            "sample_rate": int(self.sample_rate),
+            "display_seconds": int(self.display_seconds),
+            "spec_n_fft": int(self.spec_n_fft),
+            "hop_length": int(self.hop_length),
+            "max_freq": float(self.max_freq),
+            "analysis_frame_ms": float(self.settings.get("analysis_frame_ms", 46)),
+            "pitch_min": float(self.settings["pitch_min"]),
+            "pitch_max": float(self.settings["pitch_max"]),
+            "noise_gate_rms": float(self.vad_rms_threshold),
+            "formant_ceiling": float(self.settings["formant_ceiling"]),
+            "formant_time_step_ms": float(self.settings.get("formant_time_step_ms", 20)),
+            "formant_window_ms": float(self.settings.get("formant_window_ms", 25)),
+            "formant_pre_emphasis_hz": float(self.settings.get("formant_pre_emphasis_hz", 50)),
+            "formant_count": int(self.settings.get("formant_count", 5)),
+            "minimum_pitch_reliability": float(self.settings.get("minimum_pitch_reliability", 0.35)),
+            "minimum_formant_reliability": float(self.settings.get("minimum_formant_reliability", 0.35)),
+            "brightness_min_hz": float(self.settings.get("brightness_min_hz", DEFAULT_BRIGHTNESS_MIN_HZ)),
+            "brightness_max_hz": float(self.settings.get("brightness_max_hz", DEFAULT_BRIGHTNESS_MAX_HZ)),
+            "brightness_mode": str(self.settings.get("brightness_mode", BRIGHTNESS_MODE_VOICED)),
+        }
+
+    def _start_live_dsp_worker(self):
+        self._stop_live_dsp_worker()
+        worker = LiveDspWorker(
+            sample_rate=self.sample_rate,
+            display_seconds=self.display_seconds,
+            n_fft=self.spec_n_fft,
+            hop_length=self.hop_length,
+            max_freq=self.max_freq,
+            parent=self,
+        )
+        worker.frame_ready.connect(self._on_live_dsp_frame)
+        self.live_dsp_worker = worker
+        worker.start()
+
+    def _stop_live_dsp_worker(self):
+        worker = getattr(self, "live_dsp_worker", None)
+        self.live_dsp_worker = None
+        if worker is not None:
+            try:
+                worker.frame_ready.disconnect(self._on_live_dsp_frame)
+            except Exception:
+                pass
+            worker.stop()
+            worker.wait(2000)
+
+    def _on_live_dsp_frame(self, payload):
+        if getattr(self, "_closed", False) or not self.recording:
+            return
+        if isinstance(payload, dict) and payload.get("spec_buffer") is not None:
+            self.live_plots.update_spectrogram(
+                payload["spec_buffer"], self.display_seconds, self.max_freq
+            )
+        if isinstance(payload, dict) and payload.get("status") != "spec_only":
+            self._apply_live_dsp_result(payload)
+
     def start_recording(self):
         if not self._configure_input_sample_rate():
             return False
@@ -5157,6 +5567,8 @@ class VoiceTrainApp(QMainWindow):
         with self.audio_lock:
             self.audio_chunks.clear()
             self.vad_queue.clear()
+            self._spec_pending_chunks.clear()
+            self._spec_pending_samples = 0
             self._manual_record_chunks = []
             self._manual_record_samples = 0
             self.total_samples = 0
@@ -5166,7 +5578,12 @@ class VoiceTrainApp(QMainWindow):
             self._echo_suppress_vad = self._is_pitch_pipe_active()
 
         self._reset_vad()
+        self.spec_ring_buffer.reset()
+        self.live_plots.clear_spectrogram(self.display_seconds, self.max_freq)
         self.input_level_meter.reset()
+        self._live_pitch_miss_ticks = 0
+        self._live_formant_miss_ticks = 0
+        self._live_brightness_miss_ticks = 0
         self.pitch_history = deque([np.nan] * self.pitch_points, maxlen=self.pitch_points)
         self.f1_history = deque([np.nan] * self.pitch_points, maxlen=self.pitch_points)
         self.f2_history = deque([np.nan] * self.pitch_points, maxlen=self.pitch_points)
@@ -5176,30 +5593,31 @@ class VoiceTrainApp(QMainWindow):
         self.brightness_raw_pct_history = deque([np.nan] * self.pitch_points, maxlen=self.pitch_points)
         self.brightness_smooth_pct_history = deque([np.nan] * self.pitch_points, maxlen=self.pitch_points)
         self.brightness_valid_history = deque([None] * self.pitch_points, maxlen=self.pitch_points)
-        if self.pitch_line is not None:
-            self.pitch_line.set_ydata(list(self.pitch_history))
-        if self.f1_line is not None:
-            self.f1_line.set_ydata(list(self.f1_history))
-            self.f2_line.set_ydata(list(self.f2_history))
-            self.f3_line.set_ydata(list(self.f3_history))
+        self.live_plots.update_pitch(self.pitch_times, self.pitch_history)
+        self.live_plots.update_formants(
+            self.pitch_times, self.f1_history, self.f2_history, self.f3_history
+        )
         self._update_brightness_graph_lines()
         self.res_shift_smooth.clear()
         self.brightness_hz_smooth.clear()
         self.brightness_pct_smooth.clear()
+        self.resonance_smoother.reset()
+        self.pitch_tracker.reset()
         self._last_brightness_ref_tag = None
         self._pending_ref_tag = None
         self._pending_ref_count = 0
         self.weight_shift_smooth.clear()
         self.scatter_history.clear()
         self.melody_meter.set_value(0.0, active=False)
-        self.melody_display.setText("Melody: -- st")
-        self.brightness_quality_label.setText("Ref: --  |  Valid: --%  |  Quality: --")
-        self.brightness_diagnostics_label.setText(
+        self._set_melody_readout("Melody: -- st")
+        self._set_brightness_quality("Ref: --  |  Valid: --%  |  Quality: --")
+        self._set_brightness_diagnostics(
             "Hi/Lo: -- dB  |  Slope: -- dB/kHz  |  Hi-Harm: --  |  F1/F2/F3: --"
         )
         self._set_voice_metric_display(None, None)
         self._update_2d_plot()
 
+        self._start_live_dsp_worker()
         try:
             input_device_index = self.settings.get("input_device_index")
             self.stream, actual_rate, _ = open_input_stream_with_fallback(
@@ -5212,7 +5630,16 @@ class VoiceTrainApp(QMainWindow):
             )
             if actual_rate != self.sample_rate:
                 self._apply_sample_rate_change(actual_rate)
+                if self.live_dsp_worker is not None:
+                    self.live_dsp_worker.request_spec_reset(
+                        self.sample_rate,
+                        self.display_seconds,
+                        self.spec_n_fft,
+                        self.hop_length,
+                        self.max_freq,
+                    )
         except Exception as exc:
+            self._stop_live_dsp_worker()
             self.recent_processing_errors.append(f"Microphone capture: {exc}")
             QMessageBox.warning(
                 self,
@@ -5232,38 +5659,60 @@ class VoiceTrainApp(QMainWindow):
             self.stream.stop_stream()
             self.stream.close()
             self.stream = None
+        self._stop_live_dsp_worker()
         if self.capture_mode == "manual":
             with self.audio_lock:
                 manual_chunks = list(self._manual_record_chunks)
                 self._manual_record_chunks = []
                 self._manual_record_samples = 0
                 self.vad_queue.clear()
+                self._spec_pending_chunks.clear()
+                self._spec_pending_samples = 0
             self._reset_vad()
             if manual_chunks:
                 full_manual = np.concatenate(manual_chunks)
                 self._save_speech_segment(full_manual, allow_echo=False, source="manual")
         else:
+            with self.audio_lock:
+                self._spec_pending_chunks.clear()
+                self._spec_pending_samples = 0
             self._flush_vad()
         self.manual_record_timer_label.setVisible(False)
         self.input_level_meter.reset()
+        self.resonance_smoother.reset()
+        self.pitch_tracker.reset()
+        self._live_pitch_miss_ticks = 0
+        self._live_formant_miss_ticks = 0
+        self._live_brightness_miss_ticks = 0
         self.pitch_display.setText("Pitch: -- Hz (--)")
         if HAS_PARSELMOUTH:
             self.formant_display.setText("F1: -- | F2: -- | F3: -- Hz")
-        self.resonance_display.setText(self._baseline_status_text())
-        self.brightness_quality_label.setText("Ref: --  |  Valid: --%  |  Quality: --")
-        self.brightness_diagnostics_label.setText(
+        self._set_brightness_readout(self._baseline_status_text())
+        self._set_brightness_quality("Ref: --  |  Valid: --%  |  Quality: --")
+        self._set_brightness_diagnostics(
             "Hi/Lo: -- dB  |  Slope: -- dB/kHz  |  Hi-Harm: --  |  F1/F2/F3: --"
         )
-        self.weight_display.setText(self._weight_status_text())
-        self.melody_display.setText("Melody: -- st")
+        self._set_weight_readout(self._weight_status_text())
+        self._set_melody_readout("Melody: -- st")
         self._set_voice_metric_display(None, None)
         self.resonance_meter.set_value(0.0, active=False)
         self.weight_meter.set_value(0.0, active=False)
         self.melody_meter.set_value(0.0, active=False)
 
     def update_audio_and_ui(self):
+        frame_len = max(
+            512,
+            int(round(self.sample_rate * float(self.settings.get("analysis_frame_ms", 46)) / 1000.0)),
+        )
+        win_needed = max(
+            frame_len,
+            recommended_pitch_window_length(self.sample_rate, self.settings["pitch_min"]),
+        )
         with self.audio_lock:
-            recent_audio = self._get_recent_samples(self.display_samples)
+            recent_audio = self._get_recent_samples(win_needed)
+            spec_chunks = list(self._spec_pending_chunks)
+            self._spec_pending_chunks.clear()
+            self._spec_pending_samples = 0
             vad_chunks = (
                 []
                 if (self._echo_suppress_vad or self.capture_mode == "manual")
@@ -5295,11 +5744,25 @@ class VoiceTrainApp(QMainWindow):
         if vad_chunks:
             self._process_vad_chunks(vad_chunks)
 
-        if len(recent_audio) == 0:
+        if len(recent_audio) == 0 and not spec_chunks:
             return
 
-        self.update_pitch_resonance_weight(recent_audio)
-        self.plot_spectrogram(recent_audio)
+        if self.live_dsp_worker is not None and self.live_dsp_worker.isRunning():
+            self.live_dsp_worker.submit_frame(
+                recent_audio,
+                spec_chunks,
+                self._build_live_dsp_config(),
+            )
+            return
+
+        if len(recent_audio) > 0:
+            self.update_pitch_resonance_weight(recent_audio)
+        spec_input = (
+            np.concatenate(spec_chunks)
+            if len(spec_chunks) > 1
+            else (spec_chunks[0] if spec_chunks else recent_audio)
+        )
+        self.plot_spectrogram(spec_input)
         self.canvas.draw_idle()
 
     # --- Echo Practice State Machine ---
@@ -5453,23 +5916,20 @@ class VoiceTrainApp(QMainWindow):
         h12_label = "H1*-H2*" if corrected_h1_h2_db is not None else "H1-H2"
         h12_str = f"{h12_value:+.1f} dB" if h12_value is not None else "-- dB"
         if cpp_db is None:
-            self.confidence_display.setText(
-                f"CPP estimate: -- dB  |  {h12_label}: {h12_str}"
-            )
+            txt = f"CPP estimate: -- dB  |  {h12_label}: {h12_str}"
+        else:
+            txt = f"CPP estimate: {cpp_db:.1f} dB  |  {h12_label}: {h12_str}"
+        if self.confidence_display.text() != txt:
+            self.confidence_display.setText(txt)
+        if self.confidence_display.styleSheet():
             self.confidence_display.setStyleSheet("")
-            return
-
-        self.confidence_display.setText(
-            f"CPP estimate: {cpp_db:.1f} dB  |  {h12_label}: {h12_str}"
-        )
-        self.confidence_display.setStyleSheet("")
 
     def _update_melody_meter(self):
         """Compute pitch variance (standard deviation in semitones) over recent voiced frames."""
         voiced = np.array([p for p in self.pitch_history if np.isfinite(p) and p > 0])
         if len(voiced) < 5:
             self.melody_meter.set_value(0.0, active=False)
-            self.melody_display.setText("Melody: -- st")
+            self._set_melody_readout("Melody: -- st")
             return
 
         median_p = float(np.median(voiced))
@@ -5483,7 +5943,7 @@ class VoiceTrainApp(QMainWindow):
         else:
             m_label = "Expressive"
 
-        self.melody_display.setText(f"Melody: {melody_st:.1f} st ({m_label})")
+        self._set_melody_readout(f"Melody: {melody_st:.1f} st ({m_label})")
         self.melody_meter.set_value(melody_st, active=True)
 
     def _is_in_2d_target(self, shift_pct, pitch_hz):
@@ -5500,136 +5960,129 @@ class VoiceTrainApp(QMainWindow):
         )
 
     def _update_2d_plot(self):
-        if self.trail_scatter is None or self.current_dot is None:
-            return
-
-        if not self.scatter_history:
-            empty = np.empty((0, 2))
-            self.trail_scatter.set_offsets(empty)
-            self.current_dot.set_offsets(empty)
-            return
-
-        pts = np.array(self.scatter_history, dtype=np.float32)
-        n = len(pts)
-
-        alphas = np.linspace(0.15, 0.75, n)
-        colors = np.zeros((n, 4), dtype=np.float32)
-        for i, (shift_pct, pitch_hz) in enumerate(pts):
-            if self._is_in_2d_target(shift_pct, pitch_hz):
-                colors[i] = [0.02, 0.84, 0.63, alphas[i]]
-            elif shift_pct >= 0:
-                colors[i] = [1.0, 0.62, 0.11, alphas[i]]
-            else:
-                colors[i] = [0.30, 0.79, 0.94, alphas[i]]
-
-        self.trail_scatter.set_offsets(pts)
-        self.trail_scatter.set_facecolors(colors)
-
-        latest = pts[-1:]
-        self.current_dot.set_offsets(latest)
-        if self._is_in_2d_target(latest[0, 0], latest[0, 1]):
-            dot_color = "#06d6a0"
-        elif latest[0, 0] >= 0:
-            dot_color = "#ff9f1c"
-        else:
-            dot_color = "#4cc9f0"
-        self.current_dot.set_facecolor(dot_color)
+        self.live_plots.update_2d(self.scatter_history, self._is_in_2d_target)
 
     def _refresh_baseline_marker(self):
-        if self.baseline_hline is None or self.baseline_marker is None:
-            return
-        base_p = self._get_display_baseline_pitch()
-        if base_p is not None:
-            self.baseline_hline.set_ydata([base_p, base_p])
-            self.baseline_hline.set_alpha(0.7)
-            self.baseline_marker.set_offsets(np.array([[0.0, base_p]]))
-        else:
-            self.baseline_hline.set_alpha(0.0)
-            self.baseline_marker.set_offsets(np.empty((0, 2)))
+        self.live_plots.update_baseline_pitch(self._get_display_baseline_pitch())
 
     def _update_brightness_graph_lines(self, ref_hz=None):
-        if self.ax_brightness is None:
-            return
         b_scale = self.settings.get("brightness_graph_scale", "relative")
         if b_scale == "relative":
-            if self.brightness_raw_line is not None:
-                self.brightness_raw_line.set_ydata(list(self.brightness_raw_pct_history))
-            if self.brightness_smooth_line is not None:
-                self.brightness_smooth_line.set_ydata(list(self.brightness_smooth_pct_history))
-            if self.brightness_ref_line is not None:
-                self.brightness_ref_line.set_ydata([0.0, 0.0])
-                self.brightness_ref_line.set_alpha(0.75)
+            raw_vals = self.brightness_raw_pct_history
+            smooth_vals = self.brightness_smooth_pct_history
         else:
-            raw_hz = list(self.brightness_raw_hz_history)
-            smooth_hz = list(self.brightness_smooth_hz_history)
-            if self.brightness_raw_line is not None:
-                self.brightness_raw_line.set_ydata(raw_hz)
-            if self.brightness_smooth_line is not None:
-                self.brightness_smooth_line.set_ydata(smooth_hz)
-            if self.brightness_ref_line is not None:
-                if ref_hz is not None and np.isfinite(ref_hz):
-                    self.brightness_ref_line.set_ydata([ref_hz, ref_hz])
-                    self.brightness_ref_line.set_alpha(0.75)
-                else:
-                    self.brightness_ref_line.set_alpha(0.0)
-            finite = [v for v in raw_hz + smooth_hz if np.isfinite(v)]
-            if ref_hz is not None and np.isfinite(ref_hz):
-                finite.append(float(ref_hz))
-            if finite:
-                fmin_b = float(self.settings.get("brightness_min_hz", DEFAULT_BRIGHTNESS_MIN_HZ))
-                fmax_b = float(self.settings.get("brightness_max_hz", DEFAULT_BRIGHTNESS_MAX_HZ))
-                lo = max(fmin_b * 0.9, min(finite) - 250.0)
-                hi = min(fmax_b * 1.05, max(finite) + 250.0)
-                if hi - lo < 400.0:
-                    mid = 0.5 * (hi + lo)
-                    lo, hi = max(0.0, mid - 250.0), mid + 250.0
-                self.ax_brightness.set_ylim(lo, hi)
+            raw_vals = self.brightness_raw_hz_history
+            smooth_vals = self.brightness_smooth_hz_history
+        self.live_plots.update_brightness(
+            self.pitch_times,
+            raw_vals,
+            smooth_vals,
+            b_scale,
+            ref_hz=ref_hz,
+            fmin_b=float(self.settings.get("brightness_min_hz", DEFAULT_BRIGHTNESS_MIN_HZ)),
+            fmax_b=float(self.settings.get("brightness_max_hz", DEFAULT_BRIGHTNESS_MAX_HZ)),
+        )
 
     def _record_invalid_brightness_frame(self, active_speech=False, reason="Silence", clipped=False):
         self.brightness_raw_hz_history.append(np.nan)
-        self.brightness_smooth_hz_history.append(np.nan)
         self.brightness_raw_pct_history.append(np.nan)
-        self.brightness_smooth_pct_history.append(np.nan)
         self.brightness_valid_history.append(0 if active_speech else None)
+
+        if clipped:
+            self.brightness_smooth_hz_history.append(np.nan)
+            self.brightness_smooth_pct_history.append(np.nan)
+            self.brightness_hz_smooth.clear()
+            self.brightness_pct_smooth.clear()
+            self.res_shift_smooth.clear()
+            self.resonance_smoother.reset()
+            self._live_brightness_miss_ticks = self._live_display_hold_max_ticks + 1
+            self.resonance_meter.set_value(0.0, active=False)
+            prefix = "Resonance" if self._effective_resonance_metric() == "delta_f" else "Brightness"
+            valid_items = [v for v in self.brightness_valid_history if v is not None]
+            valid_pct_txt = (
+                f"{100.0 * sum(valid_items) / len(valid_items):.0f}%"
+                if valid_items else "--%"
+            )
+            self._set_brightness_readout(
+                f"{prefix}: --\nCLIPPED",
+                tooltip=f"{prefix}: -- Hz (CLIPPED) | Valid: {valid_pct_txt}",
+            )
+            self._set_brightness_quality(
+                f"Ref: --  |  Valid: {valid_pct_txt}  |  Quality: Clipped"
+            )
+            self._set_brightness_diagnostics(
+                "Hi/Lo: -- dB  |  Slope: -- dB/kHz  |  Hi-Harm: --  |  F1/F2/F3: --"
+            )
+            self._update_brightness_graph_lines(None)
+            return
+
+        self._live_brightness_miss_ticks += 1
+        hold = self.resonance_smoother.on_non_vowel(is_silence=not active_speech)
+        if hold["held"]:
+            self.brightness_smooth_hz_history.append(hold["hz"])
+            self.brightness_smooth_pct_history.append(hold["pct"])
+            self.resonance_meter.set_value(hold["pct"], active=True)
+            self._update_brightness_graph_lines(None)
+            return
+
+        self.brightness_smooth_hz_history.append(np.nan)
+        self.brightness_smooth_pct_history.append(np.nan)
         if not active_speech:
             self.brightness_hz_smooth.clear()
             self.brightness_pct_smooth.clear()
             self.res_shift_smooth.clear()
-        self.resonance_meter.set_value(0.0, active=False)
-        if clipped:
-            self.resonance_display.setText("Brightness: -- Hz (CLIPPED)")
-        elif active_speech:
-            self.resonance_display.setText(f"Brightness: -- Hz ({reason})")
-        else:
-            self.resonance_display.setText(self._baseline_status_text())
-        valid_items = [v for v in self.brightness_valid_history if v is not None]
-        valid_pct_txt = (
-            f"{100.0 * sum(valid_items) / len(valid_items):.0f}%"
-            if valid_items else "--%"
-        )
-        self.brightness_quality_label.setText(
-            f"Ref: --  |  Valid: {valid_pct_txt}  |  Quality: {'Clipped' if clipped else 'Invalid' if active_speech else '--'}"
-        )
-        self.brightness_diagnostics_label.setText(
-            "Hi/Lo: -- dB  |  Slope: -- dB/kHz  |  Hi-Harm: --  |  F1/F2/F3: --"
-        )
+
+        if self._live_brightness_miss_ticks > self._live_display_hold_max_ticks:
+            self.resonance_meter.set_value(0.0, active=False)
+            prefix = "Resonance" if self._effective_resonance_metric() == "delta_f" else "Brightness"
+            valid_items = [v for v in self.brightness_valid_history if v is not None]
+            valid_pct_txt = (
+                f"{100.0 * sum(valid_items) / len(valid_items):.0f}%"
+                if valid_items else "--%"
+            )
+            if active_speech:
+                self._set_brightness_readout(
+                    f"{prefix}: --\n{reason}",
+                    tooltip=f"{prefix}: -- Hz ({reason}) | Valid: {valid_pct_txt}",
+                )
+            else:
+                status_txt = self._baseline_status_text()
+                self._set_brightness_readout(
+                    status_txt, tooltip=status_txt.replace("\n", " | ")
+                )
+            self._set_brightness_quality(
+                f"Ref: --  |  Valid: {valid_pct_txt}  |  Quality: {'Invalid' if active_speech else '--'}"
+            )
+            self._set_brightness_diagnostics(
+                "Hi/Lo: -- dB  |  Slope: -- dB/kHz  |  Hi-Harm: --  |  F1/F2/F3: --"
+            )
         self._update_brightness_graph_lines(None)
 
     def update_pitch_resonance_weight(self, recent_audio):
-        frame_len = max(
-            512,
-            int(round(self.sample_rate * float(self.settings.get("analysis_frame_ms", 46)) / 1000.0)),
-        )
-        if len(recent_audio) < frame_len:
-            self.pitch_display.setText("Pitch: -- Hz (--)")
+        """Synchronous live-frame analysis entry point (used by tests and fallback)."""
+        payload = analyze_live_frame(recent_audio, self._build_live_dsp_config())
+        self._apply_live_dsp_result(payload)
+
+    def _apply_live_dsp_result(self, payload):
+        if not isinstance(payload, dict):
+            return
+        status = payload.get("status")
+        if status == "short":
+            self.pitch_tracker.update(None)
+            self._live_pitch_miss_ticks += 1
+            self._live_formant_miss_ticks += 1
             self.pitch_history.append(np.nan)
-            if self.pitch_line is not None:
-                self.pitch_line.set_ydata(list(self.pitch_history))
-            self._update_formant_lines(np.nan, np.nan, np.nan)
-            self.formant_display.setText("F1: -- | F2: -- | F3: -- Hz")
-            self.vowel_space_plot.set_live_formants(None, None)
-            self.breathiness_meter.set_metrics(None, None, active=False)
-            self._set_voice_metric_display(None, None)
+            self.live_plots.update_pitch(self.pitch_times, self.pitch_history)
+            hold_pitch_ui = self._live_pitch_miss_ticks <= self._live_display_hold_max_ticks
+            hold_formant_ui = self._live_formant_miss_ticks <= self._live_display_hold_max_ticks
+            self._update_formant_lines(np.nan, np.nan, np.nan, update_display=not hold_formant_ui)
+            if not hold_formant_ui:
+                self._set_label_if_changed(self.formant_display, "F1: -- | F2: -- | F3: -- Hz")
+                self.vowel_space_plot.set_live_formants(None, None)
+            if not hold_pitch_ui:
+                self._set_label_if_changed(self.pitch_display, "Pitch: -- Hz (--)")
+                self.breathiness_meter.set_metrics(None, None, active=False)
+                self._set_voice_metric_display(None, None)
             self._record_invalid_brightness_frame(active_speech=False)
             if hasattr(self, "drills_tab_widget"):
                 self.drills_tab_widget.on_live_frame({
@@ -5640,23 +6093,23 @@ class VoiceTrainApp(QMainWindow):
                 self._capture_tier2_practice_delta()
             return
 
-        b_window = recent_audio[-frame_len:].astype(np.float32) / 32768.0
-        yin_len = min(len(recent_audio), max(frame_len, 2048))
-        window = recent_audio[-yin_len:].astype(np.float32) / 32768.0
-        rms = float(np.sqrt(np.mean(b_window ** 2)))
-        noise_gate = max(float(self.vad_rms_threshold), 1e-4)
-
-        if rms < noise_gate:
-            self.pitch_display.setText("Pitch: -- Hz (--)")
+        if status == "silence":
+            self.pitch_tracker.update(None)
+            self._live_pitch_miss_ticks += 1
+            self._live_formant_miss_ticks += 1
             self.pitch_history.append(np.nan)
-            if self.pitch_line is not None:
-                self.pitch_line.set_ydata(list(self.pitch_history))
-            self._update_formant_lines(np.nan, np.nan, np.nan)
-            self.formant_display.setText("F1: -- | F2: -- | F3: -- Hz")
-            self.vowel_space_plot.set_live_formants(None, None)
-            self.breathiness_meter.set_metrics(None, None, active=False)
-            self._set_voice_metric_display(None, None)
-            self.weight_meter.set_value(0.0, active=False)
+            self.live_plots.update_pitch(self.pitch_times, self.pitch_history)
+            hold_pitch_ui = self._live_pitch_miss_ticks <= self._live_display_hold_max_ticks
+            hold_formant_ui = self._live_formant_miss_ticks <= self._live_display_hold_max_ticks
+            self._update_formant_lines(np.nan, np.nan, np.nan, update_display=not hold_formant_ui)
+            if not hold_formant_ui:
+                self._set_label_if_changed(self.formant_display, "F1: -- | F2: -- | F3: -- Hz")
+                self.vowel_space_plot.set_live_formants(None, None)
+            if not hold_pitch_ui:
+                self._set_label_if_changed(self.pitch_display, "Pitch: -- Hz (--)")
+                self.breathiness_meter.set_metrics(None, None, active=False)
+                self._set_voice_metric_display(None, None)
+                self.weight_meter.set_value(0.0, active=False)
             self._update_melody_meter()
             self._record_invalid_brightness_frame(active_speech=False)
             if hasattr(self, "drills_tab_widget"):
@@ -5668,257 +6121,373 @@ class VoiceTrainApp(QMainWindow):
                 self._capture_tier2_practice_delta()
             return
 
-        # 1. Pitch & breathiness estimation (may legitimately fail on unvoiced/rough frames)
-        p_min = self.settings["pitch_min"]
-        p_max = self.settings["pitch_max"]
+        if status != "ok":
+            return
+
+        # 1. Stateful live pitch smoothing & hold gating on UI thread
+        cand_pitch = payload.get("cand_pitch")
+        pitch_quality = payload.get("pitch_quality")
+        hnr_db = payload.get("hnr_db")
+        loudness_dbfs = payload.get("loudness_dbfs")
+        weight_db = payload.get("weight_db")
+        h1_h2_db = payload.get("h1_h2_db")
+        cpp_db = payload.get("cpp_db")
+        corrected_h1_h2_db = payload.get("corrected_h1_h2_db")
+        b_res = payload.get("b_res") or {}
+
         pitch = None
-        hnr_db = None
-        loudness_dbfs = 20.0 * np.log10(max(rms, 1e-6))
-        periodicity = None
         pitch_ok = False
-        weight_db = h1_h2_db = cpp_db = None
-
-        if len(window) >= 2048:
-            f0 = librosa.yin(window, fmin=p_min, fmax=p_max, sr=self.sample_rate)
-            cand_pitch, _ = refine_pitch_candidate(
-                window, float(np.median(f0)), self.sample_rate, (p_min, p_max)
+        if cand_pitch is not None:
+            min_pq = float(self.settings.get("minimum_pitch_reliability", 0.35))
+            filtered_pitch = self.pitch_tracker.update(
+                cand_pitch,
+                voicing_confidence=pitch_quality,
+                cpp_db=cpp_db,
+                min_voicing_confidence=min_pq,
             )
-            if cand_pitch is not None:
-                hnr_db, loudness_dbfs = compute_breathiness_metrics(
-                    b_window, cand_pitch, self.sample_rate
-                )
-                periodicity = periodicity_from_hnr(hnr_db)
-                pitch_quality, _ = pitch_reliability(
-                    cand_pitch,
-                    periodicity=periodicity,
-                    rms_dbfs=loudness_dbfs,
-                    pitch_range=(p_min, p_max),
-                )
-                _, weight_db, h1_h2_db, cpp_db = compute_voice_metrics(
-                    b_window, cand_pitch, self.sample_rate,
-                    fmin_hz=float(self.settings.get("brightness_min_hz", DEFAULT_BRIGHTNESS_MIN_HZ)),
-                    fmax_hz=float(self.settings.get("brightness_max_hz", DEFAULT_BRIGHTNESS_MAX_HZ)),
-                )
-                min_pq = float(self.settings.get("minimum_pitch_reliability", 0.35))
-                if pitch_quality >= min_pq:
-                    pitch = cand_pitch
-                    pitch_ok = True
-
-        self._set_voice_metric_display(cpp_db, h1_h2_db)
-        self.breathiness_meter.set_metrics(hnr_db, loudness_dbfs, active=pitch_ok)
+            if filtered_pitch is not None:
+                pitch = filtered_pitch
+                pitch_ok = True
+        else:
+            self.pitch_tracker.update(None)
 
         if pitch_ok:
+            self._live_pitch_miss_ticks = 0
             note = librosa.hz_to_note(pitch)
-            self.pitch_display.setText(f"Pitch: {pitch:.1f} Hz ({note})")
+            self._set_label_if_changed(self.pitch_display, f"Pitch: {pitch:.1f} Hz ({note})")
             self.pitch_history.append(pitch)
+            self.breathiness_meter.set_metrics(hnr_db, loudness_dbfs, active=True)
         else:
-            self.pitch_display.setText("Pitch: -- Hz (unvoiced / ambiguous)")
+            self._live_pitch_miss_ticks += 1
             self.pitch_history.append(np.nan)
-        if self.pitch_line is not None:
-            self.pitch_line.set_ydata(list(self.pitch_history))
+            if self._live_pitch_miss_ticks > self._live_display_hold_max_ticks:
+                self._set_label_if_changed(self.pitch_display, "Pitch: -- Hz (unvoiced / ambiguous)")
+                self.breathiness_meter.set_metrics(hnr_db, loudness_dbfs, active=False)
+        self.live_plots.update_pitch(self.pitch_times, self.pitch_history)
 
-        # 2. Formant estimation (optional; missing formants must NOT disable brightness)
-        f1 = f2 = f3 = np.nan
-        formant_profile = (np.nan, np.nan, np.nan, np.nan, np.nan, np.nan)
-        corrected_h1_h2_db = None
-        if pitch_ok and HAS_PARSELMOUTH:
-            formant_profile = compute_formant_profile(
-                b_window,
-                self.sample_rate,
-                self.settings["formant_ceiling"],
-                time_step=self.settings.get("formant_time_step_ms", 20) / 1000.0,
-                max_number_of_formants=self.settings.get("formant_count", 5),
-                window_length=self.settings.get("formant_window_ms", 25) / 1000.0,
-                pre_emphasis_from=self.settings.get("formant_pre_emphasis_hz", 50),
-            )
-            f1, f2, f3 = formant_profile[0], formant_profile[2], formant_profile[4]
-            per_formant_quality, _ = formant_reliability_by_formant(
-                formant_profile,
-                periodicity=periodicity,
-                rms_dbfs=loudness_dbfs,
-            )
-            minimum_formant_quality = float(
-                self.settings.get("minimum_formant_reliability", 0.35)
-            )
-            if per_formant_quality["f1"] < minimum_formant_quality:
-                f1 = np.nan
-            if per_formant_quality["f2"] < minimum_formant_quality:
-                f2 = np.nan
-            if per_formant_quality["f3"] < minimum_formant_quality:
-                f3 = np.nan
-            if (
-                per_formant_quality["f1"] >= minimum_formant_quality
-                and per_formant_quality["f2"] >= minimum_formant_quality
-            ):
-                corrected_h1_h2_db = compute_corrected_h1_h2(
-                    b_window, pitch, self.sample_rate, formant_profile
-                )
-            self._update_formant_lines(f1, f2, f3)
-            f1_text = f"{f1:.0f}" if np.isfinite(f1) else "--"
-            f2_text = f"{f2:.0f}" if np.isfinite(f2) else "--"
-            f3_text = f"{f3:.0f}" if np.isfinite(f3) else "--"
-            self.formant_display.setText(
-                f"F1: {f1_text} | F2: {f2_text} | F3: {f3_text} Hz"
-            )
+        hold_pitch_ui = (not pitch_ok) and (self._live_pitch_miss_ticks <= self._live_display_hold_max_ticks)
+
+        # 2. Formant lines & vowel space update
+        f1 = payload.get("f1", np.nan)
+        f2 = payload.get("f2", np.nan)
+        f3 = payload.get("f3", np.nan)
+        if not pitch_ok:
+            corrected_h1_h2_db = None
+
+        has_any_formant = bool(
+            payload.get("voiced_for_formants")
+            and HAS_PARSELMOUTH
+            and (np.isfinite(f1) or np.isfinite(f2) or np.isfinite(f3))
+        )
+        if has_any_formant:
+            self._live_formant_miss_ticks = 0
+            self._update_formant_lines(f1, f2, f3, update_display=True)
+            self.vowel_space_plot.set_live_formants(f1, f2)
+            b_res["formant_context"] = {
+                "f1_hz": float(f1) if np.isfinite(f1) else None,
+                "f2_hz": float(f2) if np.isfinite(f2) else None,
+                "f3_hz": float(f3) if np.isfinite(f3) else None,
+            }
         else:
-            self._update_formant_lines(np.nan, np.nan, np.nan)
-            self.formant_display.setText("F1: -- | F2: -- | F3: -- Hz")
+            f1 = f2 = f3 = np.nan
+            self._live_formant_miss_ticks += 1
+            hold_formant_ui = self._live_formant_miss_ticks <= self._live_display_hold_max_ticks
+            self._update_formant_lines(np.nan, np.nan, np.nan, update_display=not hold_formant_ui)
+            if not hold_formant_ui:
+                self._set_label_if_changed(self.formant_display, "F1: -- | F2: -- | F3: -- Hz")
+                self.vowel_space_plot.set_live_formants(None, None)
 
-        self.vowel_space_plot.set_live_formants(f1, f2)
-        self._set_voice_metric_display(cpp_db, h1_h2_db, corrected_h1_h2_db)
+        if not hold_pitch_ui:
+            self._set_voice_metric_display(cpp_db, h1_h2_db, corrected_h1_h2_db)
         self._update_melody_meter()
 
-        # 3. Dedicated Brightness measurement (runs independently of F0 & formants!)
         fmin_hz = float(self.settings.get("brightness_min_hz", DEFAULT_BRIGHTNESS_MIN_HZ))
-        fmax_hz = float(self.settings.get("brightness_max_hz", DEFAULT_BRIGHTNESS_MAX_HZ))
         b_mode = str(self.settings.get("brightness_mode", BRIGHTNESS_MODE_VOICED))
-        b_res = compute_frame_brightness(
-            b_window,
-            self.sample_rate,
-            fmin_hz=fmin_hz,
-            fmax_hz=fmax_hz,
-            noise_gate_rms=noise_gate,
-            pitch_hz=pitch,
-            hnr_db=hnr_db,
-            voiced=pitch_ok,
-            speech_active=True,
-            mode=b_mode,
-            formant_profile=formant_profile if (np.isfinite(f1) or np.isfinite(f2) or np.isfinite(f3)) else None,
-        )
-
         live_brightness_pct = None
         live_brightness_valid = False
-        if not b_res["valid"]:
-            self._record_invalid_brightness_frame(
-                active_speech=True,
-                reason=b_res["rejection_reason"] or "Invalid",
-                clipped=b_res["clipped"],
+        metric = self._effective_resonance_metric()
+        ref_mode = self.ref_mode_combo.currentText()
+
+        if metric == "delta_f":
+            live_delta_f = compute_delta_f(f1, f2, f3)
+            nucleus_ok, nucleus_reason = check_vowel_nucleus(
+                voiced=pitch_ok,
+                zcr=b_res.get("zcr"),
+                sibilant_ratio=b_res.get("sibilant_energy_ratio"),
+                hnr_db=hnr_db,
+                cpp_db=cpp_db,
+                delta_f_hz=live_delta_f,
+                prev_delta_f_hz=None,
             )
-        else:
-            raw_hz = float(b_res["centroid_hz"])
-            self.brightness_hz_smooth.append(raw_hz)
-            med_hz = float(np.median(self.brightness_hz_smooth))
-            self.brightness_raw_hz_history.append(raw_hz)
-            self.brightness_smooth_hz_history.append(med_hz)
-            self.brightness_valid_history.append(1)
-
-            ref_mode = self.ref_mode_combo.currentText()
-            resolved = resolve_brightness_reference(
-                ref_mode,
-                self.baselines,
-                f1_hz=f1,
-                f2_hz=f2,
-                formant_valid=bool(np.isfinite(f1) and np.isfinite(f2)),
-                analysis_mode=b_mode,
-            )
-            ref_tag = resolved.get("tag")
-            ref_hz = resolved.get("reference_hz")
-            base_entry = resolved.get("entry")
-
-            # Hysteresis on Auto reference switching so brief glitches don't jump baselines
-            if ref_mode == "Ref: Auto (Vowel-Aware)" and ref_tag is not None:
-                if self._last_brightness_ref_tag is None:
-                    self._last_brightness_ref_tag = ref_tag
-                elif ref_tag != self._last_brightness_ref_tag:
-                    if ref_tag == self._pending_ref_tag:
-                        self._pending_ref_count += 1
-                    else:
-                        self._pending_ref_tag = ref_tag
-                        self._pending_ref_count = 1
-                    if self._pending_ref_count >= 2:
-                        self._last_brightness_ref_tag = ref_tag
-                        self._pending_ref_tag = None
-                        self._pending_ref_count = 0
-                        self.brightness_pct_smooth.clear()
-                        self.res_shift_smooth.clear()
-                    else:
-                        # Hold off switching until confirmed
-                        ref_hz = None
-                else:
-                    self._pending_ref_tag = None
-                    self._pending_ref_count = 0
-            elif ref_tag != self._last_brightness_ref_tag:
-                self._last_brightness_ref_tag = ref_tag
-                self.brightness_pct_smooth.clear()
-                self.res_shift_smooth.clear()
-
-            valid_items = [v for v in self.brightness_valid_history if v is not None]
-            valid_pct_txt = (
-                f"{100.0 * sum(valid_items) / len(valid_items):.0f}%"
-                if valid_items else "--%"
-            )
-
-            if ref_hz is not None and ref_hz > 0:
-                rel = compute_relative_brightness(raw_hz, ref_hz)
-                raw_shift_pct = float(rel["relative_pct"])
-                self.brightness_pct_smooth.append(raw_shift_pct)
-                self.res_shift_smooth.append(raw_shift_pct)
-                shift_pct = float(np.median(self.brightness_pct_smooth))
-                live_brightness_pct = shift_pct
-                live_brightness_valid = True
-                delta_hz = med_hz - float(ref_hz)
-
-                self.brightness_raw_pct_history.append(raw_shift_pct)
-                self.brightness_smooth_pct_history.append(shift_pct)
-
-                label = (
-                    "Brighter" if shift_pct > 3.0
-                    else "Darker" if shift_pct < -3.0
-                    else "Baseline"
-                )
-                self.resonance_display.setText(
-                    f"{shift_pct:+.1f}% ({delta_hz:+.0f} Hz vs {ref_tag}) | {raw_hz:.0f} Hz (med {med_hz:.0f})"
-                )
-                self.resonance_meter.set_value(shift_pct, active=True)
-
-                pitch_comp = check_pitch_comparability(
-                    pitch, base_entry.get("pitch") if base_entry else None, fmin_hz=fmin_hz
-                )
-                pitch_note = " | Pitch caution" if not pitch_comp["comparable"] else ""
-                self.brightness_quality_label.setText(
-                    f"Ref: {ref_tag} ({label})  |  Valid: {valid_pct_txt}  |  "
-                    f"Quality: {b_res['quality_label']}{pitch_note}"
-                )
-
-                if pitch_ok:
-                    r_max = float(self.settings["resonance_range"])
-                    clamped_shift = float(np.clip(shift_pct, -r_max, r_max))
-                    self.scatter_history.append((clamped_shift, pitch))
-                    self._update_2d_plot()
+            if b_res.get("clipped"):
+                self._record_invalid_brightness_frame(active_speech=True, reason="Signal clipped", clipped=True)
+            elif not nucleus_ok:
+                self._record_invalid_brightness_frame(active_speech=True, reason=nucleus_reason or "Consonant/unvoiced")
+            elif live_delta_f is None:
+                self._record_invalid_brightness_frame(active_speech=True, reason="Formants unavailable")
+            elif self.resonance_smoother.is_delta_f_spike(live_delta_f):
+                self._record_invalid_brightness_frame(active_speech=True, reason="Formant jump (>25%)")
             else:
-                self.brightness_raw_pct_history.append(np.nan)
-                self.brightness_smooth_pct_history.append(np.nan)
-                self.resonance_meter.set_value(0.0, active=False)
-                status_reason = resolved.get("status", "unavailable").replace("_", " ")
-                self.resonance_display.setText(
-                    f"{raw_hz:.0f} Hz (med {med_hz:.0f} Hz) | Rel: n/a ({status_reason})"
+                self._live_brightness_miss_ticks = 0
+                resolved = resolve_resonance_reference(
+                    ref_mode,
+                    self.baselines,
+                    f1_hz=f1,
+                    f2_hz=f2,
+                    f3_hz=f3,
+                    formant_valid=True,
                 )
-                self.brightness_quality_label.setText(
-                    f"Ref: {status_reason}  |  Valid: {valid_pct_txt}  |  Quality: {b_res['quality_label']}"
+                ref_tag = resolved.get("tag")
+                ref_hz = resolved.get("reference_hz")
+                base_entry = resolved.get("entry")
+
+                if ref_mode != "Ref: Auto (Vowel-Aware)" and ref_tag != self._last_brightness_ref_tag:
+                    self._last_brightness_ref_tag = ref_tag
+                    self.brightness_pct_smooth.clear()
+                    self.res_shift_smooth.clear()
+                elif ref_mode == "Ref: Auto (Vowel-Aware)":
+                    self._last_brightness_ref_tag = ref_tag
+
+                raw_shift_pct = (
+                    compute_resonance_shift_pct(live_delta_f, ref_hz)
+                    if ref_hz is not None and ref_hz > 0
+                    else None
+                )
+                smooth_hz, shift_pct = self.resonance_smoother.push_valid(
+                    live_delta_f,
+                    raw_shift_pct,
+                    delta_f_hz=live_delta_f,
+                )
+                if smooth_hz is None:
+                    smooth_hz = live_delta_f
+                self.brightness_hz_smooth.append(live_delta_f)
+                self.brightness_raw_hz_history.append(live_delta_f)
+                self.brightness_smooth_hz_history.append(smooth_hz)
+                self.brightness_valid_history.append(1)
+
+                valid_items = [v for v in self.brightness_valid_history if v is not None]
+                valid_pct_txt = (
+                    f"{100.0 * sum(valid_items) / len(valid_items):.0f}%"
+                    if valid_items else "--%"
                 )
 
-            hilo = b_res["high_low_ratio_db"]
-            slope = b_res["spectral_slope_db_per_khz"]
-            hiharm = b_res["high_freq_harmonic_ratio"]
-            fc = b_res["formant_context"]
-            diag_parts = [
-                f"Hi/Lo: {hilo:+.1f} dB" if hilo is not None else "Hi/Lo: -- dB",
-                f"Slope: {slope:+.2f} dB/kHz" if slope is not None else "Slope: -- dB/kHz",
-                f"Hi-Harm: {hiharm * 100:.0f}%" if hiharm is not None else "Hi-Harm: --",
-                (
-                    f"F1/F2/F3: {fc['f1_hz']:.0f}/{fc['f2_hz']:.0f}/{fc['f3_hz']:.0f}"
-                    if fc.get("f1_hz") and fc.get("f2_hz") and fc.get("f3_hz")
-                    else "F1/F2/F3: --"
-                ),
-            ]
-            self.brightness_diagnostics_label.setText("  |  ".join(diag_parts))
-            self._update_brightness_graph_lines(ref_hz)
+                q_label = b_res["quality_label"] if b_res.get("valid") else "OK"
+                if raw_shift_pct is not None and shift_pct is not None and ref_hz is not None and ref_hz > 0:
+                    self.brightness_pct_smooth.append(raw_shift_pct)
+                    self.res_shift_smooth.append(raw_shift_pct)
+                    live_brightness_pct = shift_pct
+                    live_brightness_valid = True
+                    delta_hz = smooth_hz - float(ref_hz)
+
+                    self.brightness_raw_pct_history.append(raw_shift_pct)
+                    self.brightness_smooth_pct_history.append(shift_pct)
+
+                    label = (
+                        "Brighter" if shift_pct > 3.0
+                        else "Darker" if shift_pct < -3.0
+                        else "Baseline"
+                    )
+                    self._set_brightness_readout(
+                        f"{shift_pct:+.1f}% ({label}, vs {ref_tag})\n"
+                        f"ΔF {smooth_hz:.0f} Hz | {q_label}",
+                        tooltip=(
+                            f"Shift: {shift_pct:+.1f}% ({label}, vs {ref_tag}) | "
+                            f"ΔF raw: {live_delta_f:.0f} Hz | Smoothed: {smooth_hz:.0f} Hz "
+                            f"({delta_hz:+.0f} Hz vs {ref_hz:.0f} Hz) | "
+                            f"Valid: {valid_pct_txt} | Quality: {q_label}"
+                        ),
+                    )
+                    self.resonance_meter.set_value(shift_pct, active=True)
+                    self._set_brightness_quality(
+                        f"Ref: {ref_tag} ({label})  |  Valid: {valid_pct_txt}  |  ΔF: {live_delta_f:.0f} Hz"
+                    )
+
+                    if pitch_ok:
+                        r_max = float(self.settings["resonance_range"])
+                        clamped_shift = float(np.clip(shift_pct, -r_max, r_max))
+                        self.scatter_history.append((clamped_shift, pitch))
+                        self._update_2d_plot()
+                else:
+                    self.brightness_raw_pct_history.append(np.nan)
+                    self.brightness_smooth_pct_history.append(np.nan)
+                    self.resonance_meter.set_value(0.0, active=False)
+                    status_reason = resolved.get("status", "unavailable").replace("_", " ")
+                    self._set_brightness_readout(
+                        f"ΔF {smooth_hz:.0f} Hz (Rel: n/a)\n"
+                        f"{status_reason} | {q_label}",
+                        tooltip=(
+                            f"ΔF raw: {live_delta_f:.0f} Hz | Smoothed: {smooth_hz:.0f} Hz | "
+                            f"Rel: n/a ({status_reason}) | Valid: {valid_pct_txt} | Quality: {q_label}"
+                        ),
+                    )
+                    self._set_brightness_quality(
+                        f"Ref: {status_reason}  |  Valid: {valid_pct_txt}  |  ΔF: {live_delta_f:.0f} Hz"
+                    )
+
+                hilo = b_res.get("high_low_ratio_db")
+                slope = b_res.get("spectral_slope_db_per_khz")
+                hiharm = b_res.get("high_freq_harmonic_ratio")
+                fc = b_res.get("formant_context") or {}
+                diag_parts = [
+                    f"ΔF raw/med: {live_delta_f:.0f}/{smooth_hz:.0f} Hz",
+                    f"Valid: {valid_pct_txt}",
+                    f"Hi/Lo: {hilo:+.1f} dB" if hilo is not None else "Hi/Lo: -- dB",
+                    f"Slope: {slope:+.2f} dB/kHz" if slope is not None else "Slope: -- dB/kHz",
+                    f"Hi-Harm: {hiharm * 100:.0f}%" if hiharm is not None else "Hi-Harm: --",
+                    (
+                        f"F1/F2/F3: {fc['f1_hz']:.0f}/{fc['f2_hz']:.0f}/{fc['f3_hz']:.0f}"
+                        if fc.get("f1_hz") and fc.get("f2_hz") and fc.get("f3_hz")
+                        else "F1/F2/F3: --"
+                    ),
+                ]
+                self._set_brightness_diagnostics("  |  ".join(diag_parts))
+                self._update_brightness_graph_lines(ref_hz)
+        else:
+            nucleus_ok = True
+            nucleus_reason = None
+            if b_mode == BRIGHTNESS_MODE_VOICED:
+                nucleus_ok, nucleus_reason = check_vowel_nucleus(
+                    voiced=pitch_ok,
+                    zcr=b_res.get("zcr"),
+                    sibilant_ratio=b_res.get("sibilant_energy_ratio"),
+                    hnr_db=hnr_db,
+                    cpp_db=cpp_db,
+                )
+            if not b_res.get("valid"):
+                self._record_invalid_brightness_frame(
+                    active_speech=True,
+                    reason=b_res.get("rejection_reason") or "Invalid",
+                    clipped=bool(b_res.get("clipped")),
+                )
+            elif not nucleus_ok:
+                self._record_invalid_brightness_frame(
+                    active_speech=True,
+                    reason=nucleus_reason or "Consonant/unvoiced",
+                )
+            else:
+                self._live_brightness_miss_ticks = 0
+                raw_hz = float(b_res["centroid_hz"])
+                self.brightness_hz_smooth.append(raw_hz)
+                resolved = resolve_brightness_reference(
+                    ref_mode,
+                    self.baselines,
+                    f1_hz=f1,
+                    f2_hz=f2,
+                    formant_valid=bool(np.isfinite(f1) and np.isfinite(f2)),
+                    analysis_mode=b_mode,
+                )
+                ref_tag = resolved.get("tag")
+                ref_hz = resolved.get("reference_hz")
+                base_entry = resolved.get("entry")
+
+                if ref_mode != "Ref: Auto (Vowel-Aware)" and ref_tag != self._last_brightness_ref_tag:
+                    self._last_brightness_ref_tag = ref_tag
+                    self.brightness_pct_smooth.clear()
+                    self.res_shift_smooth.clear()
+                elif ref_mode == "Ref: Auto (Vowel-Aware)":
+                    self._last_brightness_ref_tag = ref_tag
+
+                raw_shift_pct = (
+                    float(compute_relative_brightness(raw_hz, ref_hz)["relative_pct"])
+                    if ref_hz is not None and ref_hz > 0
+                    else None
+                )
+                med_hz, shift_pct = self.resonance_smoother.push_valid(raw_hz, raw_shift_pct)
+                if med_hz is None:
+                    med_hz = raw_hz
+                self.brightness_raw_hz_history.append(raw_hz)
+                self.brightness_smooth_hz_history.append(med_hz)
+                self.brightness_valid_history.append(1)
+
+                valid_items = [v for v in self.brightness_valid_history if v is not None]
+                valid_pct_txt = (
+                    f"{100.0 * sum(valid_items) / len(valid_items):.0f}%"
+                    if valid_items else "--%"
+                )
+
+                if raw_shift_pct is not None and shift_pct is not None and ref_hz is not None and ref_hz > 0:
+                    self.brightness_pct_smooth.append(raw_shift_pct)
+                    self.res_shift_smooth.append(raw_shift_pct)
+                    live_brightness_pct = shift_pct
+                    live_brightness_valid = True
+                    delta_hz = med_hz - float(ref_hz)
+
+                    self.brightness_raw_pct_history.append(raw_shift_pct)
+                    self.brightness_smooth_pct_history.append(shift_pct)
+
+                    label = (
+                        "Brighter" if shift_pct > 3.0
+                        else "Darker" if shift_pct < -3.0
+                        else "Baseline"
+                    )
+                    pitch_comp = check_pitch_comparability(
+                        pitch, base_entry.get("pitch") if base_entry else None, fmin_hz=fmin_hz
+                    )
+                    pitch_note = " | Pitch caution" if not pitch_comp["comparable"] else ""
+                    self._set_brightness_readout(
+                        f"{shift_pct:+.1f}% ({label}, vs {ref_tag})\n"
+                        f"{med_hz:.0f} Hz | {b_res['quality_label']}",
+                        tooltip=(
+                            f"Shift: {shift_pct:+.1f}% ({label}, vs {ref_tag}, {delta_hz:+.0f} Hz) | "
+                            f"Raw: {raw_hz:.0f} Hz | Med: {med_hz:.0f} Hz | "
+                            f"Valid: {valid_pct_txt} | Quality: {b_res['quality_label']}{pitch_note}"
+                        ),
+                    )
+                    self.resonance_meter.set_value(shift_pct, active=True)
+
+                    self._set_brightness_quality(
+                        f"Ref: {ref_tag} ({label})  |  Valid: {valid_pct_txt}  |  "
+                        f"Quality: {b_res['quality_label']}{pitch_note}"
+                    )
+
+                    if pitch_ok:
+                        r_max = float(self.settings["resonance_range"])
+                        clamped_shift = float(np.clip(shift_pct, -r_max, r_max))
+                        self.scatter_history.append((clamped_shift, pitch))
+                        self._update_2d_plot()
+                else:
+                    self.brightness_raw_pct_history.append(np.nan)
+                    self.brightness_smooth_pct_history.append(np.nan)
+                    self.resonance_meter.set_value(0.0, active=False)
+                    status_reason = resolved.get("status", "unavailable").replace("_", " ")
+                    self._set_brightness_readout(
+                        f"{med_hz:.0f} Hz (Rel: n/a)\n"
+                        f"{status_reason} | {b_res['quality_label']}",
+                        tooltip=(
+                            f"Raw: {raw_hz:.0f} Hz | Med: {med_hz:.0f} Hz | "
+                            f"Rel: n/a ({status_reason}) | Valid: {valid_pct_txt} | "
+                            f"Quality: {b_res['quality_label']}"
+                        ),
+                    )
+                    self._set_brightness_quality(
+                        f"Ref: {status_reason}  |  Valid: {valid_pct_txt}  |  Quality: {b_res['quality_label']}"
+                    )
+
+                hilo = b_res.get("high_low_ratio_db")
+                slope = b_res.get("spectral_slope_db_per_khz")
+                hiharm = b_res.get("high_freq_harmonic_ratio")
+                fc = b_res.get("formant_context") or {}
+                diag_parts = [
+                    f"Raw/Med: {raw_hz:.0f}/{med_hz:.0f} Hz",
+                    f"Valid: {valid_pct_txt}",
+                    f"Hi/Lo: {hilo:+.1f} dB" if hilo is not None else "Hi/Lo: -- dB",
+                    f"Slope: {slope:+.2f} dB/kHz" if slope is not None else "Slope: -- dB/kHz",
+                    f"Hi-Harm: {hiharm * 100:.0f}%" if hiharm is not None else "Hi-Harm: --",
+                    (
+                        f"F1/F2/F3: {fc['f1_hz']:.0f}/{fc['f2_hz']:.0f}/{fc['f3_hz']:.0f}"
+                        if fc.get("f1_hz") and fc.get("f2_hz") and fc.get("f3_hz")
+                        else "F1/F2/F3: --"
+                    ),
+                ]
+                self._set_brightness_diagnostics("  |  ".join(diag_parts))
+                self._update_brightness_graph_lines(ref_hz)
 
         # 4. Vocal weight meter (independent of brightness failure)
         live_weight_shift = None
         live_weight_valid = False
         if not pitch_ok:
-            self.weight_meter.set_value(0.0, active=False)
+            if not hold_pitch_ui:
+                self.weight_meter.set_value(0.0, active=False)
         elif weight_db is not None or corrected_h1_h2_db is not None:
             w_entry, w_tag = self._resolve_baseline(f1, f2)
             if w_entry is None and isinstance(self.baselines, dict):
@@ -5936,7 +6505,7 @@ class VoiceTrainApp(QMainWindow):
                 and w_entry.get("weight") is not None
             )
             if not (use_corrected_weight or use_legacy_weight):
-                self.weight_display.setText("Weight Est.: Calibrate first")
+                self._set_weight_readout("Weight Est.: Calibrate first")
                 self.weight_meter.set_value(0.0, active=False)
             else:
                 if use_corrected_weight:
@@ -5953,7 +6522,7 @@ class VoiceTrainApp(QMainWindow):
                     else "Lighter" if weight_shift < -1.5
                     else "Baseline"
                 )
-                self.weight_display.setText(
+                self._set_weight_readout(
                     f"Weight Est.: {weight_shift:+.1f} dB ({w_label}, vs {w_tag})"
                 )
                 self.weight_meter.set_value(weight_shift, active=True)
@@ -5975,19 +6544,13 @@ class VoiceTrainApp(QMainWindow):
             self._capture_tier2_practice_delta()
 
     def plot_spectrogram(self, recent_audio):
-        if self.spec_img is None or len(recent_audio) < self.chunk_size:
+        if recent_audio is None or len(recent_audio) == 0:
             return
-
-        y = recent_audio.astype(np.float32) / 32768.0
-        if len(y) < self.display_samples:
-            y = np.pad(y, (self.display_samples - len(y), 0))
-
-        stft = np.abs(
-            librosa.stft(y, n_fft=self.chunk_size, hop_length=self.hop_length)
-        )
-        stft = stft[: self.max_freq_bin, :] / (self.chunk_size / 2)
-        db = 20.0 * np.log10(np.maximum(stft, 1e-6))
-        self.spec_img.set_data(db)
+        added = self.spec_ring_buffer.append_audio(recent_audio)
+        if added > 0:
+            self.live_plots.update_spectrogram(
+                self.spec_ring_buffer.buffer, self.display_seconds, self.max_freq
+            )
 
     # --- Past Recordings Tab Methods ---
 
@@ -9089,15 +9652,19 @@ class VoiceTrainApp(QMainWindow):
         if hasattr(self, "practice_plot_splitter"):
             total = max(1, self.practice_plot_splitter.width())
             self.practice_plot_splitter.setSizes([int(total * 0.72), max(140, int(total * 0.28))])
-        if hasattr(self, "practice_main_splitter"):
-            total = max(1, self.practice_main_splitter.height())
-            self.practice_main_splitter.setSizes([int(total * 0.7), max(120, int(total * 0.3))])
+        self._apply_practice_splitter_sizes()
         if hasattr(self, "recordings_splitter"):
             total = max(1, self.recordings_splitter.height())
             self.recordings_splitter.setSizes([int(total * 0.35), int(total * 0.4), int(total * 0.25)])
         if hasattr(self, "comparison_splitter"):
             total = max(1, self.comparison_splitter.height())
             self.comparison_splitter.setSizes([max(80, int(total * 0.25)), int(total * 0.75)])
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if not getattr(self, "_practice_splitter_initialized", False):
+            self._practice_splitter_initialized = True
+            self._apply_practice_splitter_sizes()
 
     def changeEvent(self, event):
         super().changeEvent(event)
@@ -9137,6 +9704,8 @@ class VoiceTrainApp(QMainWindow):
             self._persist_reading_prompts()
         if self.recording:
             self.stop_recording()
+        else:
+            self._stop_live_dsp_worker()
         self._flush_practice_log()
         self.stop_playback()
         if self._batch_worker is not None and self._batch_worker.isRunning():
@@ -9170,6 +9739,7 @@ def _run_packaged_smoke_test(report_path):
         "dependencies": {
             "librosa": importlib.util.find_spec("librosa") is not None,
             "numba": importlib.util.find_spec("numba") is not None,
+            "pyqtgraph": importlib.util.find_spec("pyqtgraph") is not None,
             "parselmouth": HAS_PARSELMOUTH,
         },
     }

@@ -1,10 +1,12 @@
+from collections import deque
 from datetime import datetime, timezone
 import json
 
 import librosa
 import numpy as np
 
-PITCH_HARMONIC_SCORE_MIN_DB = 8.0
+PITCH_HARMONIC_SCORE_MIN_DB = 5.5
+PITCH_HARMONIC_OVERRIDE_SCORE_MIN_DB = 8.0
 PITCH_HARMONIC_MARGIN_MIN_DB = 4.0
 
 BRIGHTNESS_METHODOLOGY_VERSION = "brightness_v2"
@@ -71,13 +73,54 @@ def pitch_reliability(pitch_hz, periodicity=None, rms_dbfs=None, voicing_probabi
     return clamp01(score), reasons
 
 
+def recommended_pitch_window_length(sample_rate, pitch_min=65.0):
+    """Return a power-of-two analysis window covering >=3 periods of pitch_min (min 2048)."""
+    sr = max(1, int(round(float(sample_rate))))
+    pmin = max(float(pitch_min), 40.0)
+    min_samples = max(2048, int(np.ceil(sr * max(0.065, 3.0 / pmin))))
+    return 1 << int(np.ceil(np.log2(min_samples)))
+
+
+def estimate_pitch_yin(window, sample_rate, pitch_min, pitch_max):
+    """Run uncentered YIN with a sample-rate-scaled frame length and return median F0 (Hz)."""
+    samples = np.asarray(window, dtype=np.float32).reshape(-1)
+    if (
+        samples.size < 2048
+        or sample_rate <= 0
+        or not np.all(np.isfinite(samples))
+    ):
+        return None
+    fmin = float(pitch_min)
+    fmax = float(pitch_max)
+    if not 0.0 < fmin < fmax:
+        return None
+    frame_len = min(int(samples.size), recommended_pitch_window_length(sample_rate, fmin))
+    frame_len = max(2048, frame_len)
+    hop_len = max(256, frame_len // 4)
+    y_in = samples[-frame_len:] if samples.size < frame_len + hop_len else samples
+    estimates = librosa.yin(
+        y_in,
+        fmin=fmin,
+        fmax=fmax,
+        sr=int(sample_rate),
+        frame_length=frame_len,
+        hop_length=hop_len,
+        center=False,
+    )
+    finite = np.asarray(estimates, dtype=np.float64)
+    finite = finite[np.isfinite(finite) & (finite > 0.0)]
+    if finite.size == 0:
+        return None
+    return float(np.median(finite))
+
+
 def refine_pitch_candidate(frame, candidate_hz, sample_rate,
                            pitch_range=(40.0, 1200.0)):
     """Check a YIN candidate against its harmonic/subharmonic alternatives.
 
-    The returned score and margin are uncalibrated spectral diagnostics, not
-    probabilities. Ambiguous candidates are rejected rather than octave-corrected
-    to a preferred range.
+    Uses inter-harmonic valley floors so dense low-F0 harmonics at 44.1/48 kHz
+    do not contaminate adjacent floor probes, while rejecting genuine octave
+    ambiguity such as missing-fundamental signals.
     """
     samples = np.asarray(frame, dtype=np.float64).reshape(-1)
     candidate_hz = _finite_or_none(candidate_hz)
@@ -104,38 +147,65 @@ def refine_pitch_candidate(frame, candidate_hz, sample_rate,
         candidate_hz * factor for factor in factors
         if fmin <= candidate_hz * factor <= fmax
     })
-    windowed = samples * np.hanning(samples.size)
-    fft_size = 1 << int(np.ceil(np.log2(samples.size * 4)))
+    centered = samples - np.mean(samples)
+    windowed = centered * np.hanning(centered.size)
+    fft_size = 1 << int(np.ceil(np.log2(centered.size * 4)))
     spectrum = np.abs(np.fft.rfft(windowed, n=fft_size))
     bin_hz = float(sample_rate) / fft_size
-    bandwidth_hz = float(sample_rate) / samples.size
+    bandwidth_hz = float(sample_rate) / centered.size
     scored = []
+    details = {}
 
     for frequency in candidates:
         harmonic_scores = []
         harmonic_count = min(
             15, int((sample_rate / 2.0 - 2.0 * bandwidth_hz) / frequency)
         )
+        peak_radius = max(
+            1, int(np.ceil(min(1.5 * bandwidth_hz, 0.25 * frequency) / bin_hz))
+        )
+        valley_radius = max(
+            1, int(np.ceil(min(1.0 * bandwidth_hz, 0.15 * frequency) / bin_hz))
+        )
         for harmonic in range(1, harmonic_count + 1):
             center = int(round(harmonic * frequency / bin_hz))
-            radius = max(1, int(np.ceil(1.5 * bandwidth_hz / bin_hz)))
-            left = max(1, center - radius)
-            right = min(spectrum.size, center + radius + 1)
+            left = max(1, center - peak_radius)
+            right = min(spectrum.size, center + peak_radius + 1)
             if left >= right:
                 continue
             peak = float(np.max(spectrum[left:right]))
-            nearby = []
-            for offset in (3.0, 4.0):
-                distance = max(1, int(np.ceil(offset * bandwidth_hz / bin_hz)))
-                for index in (center - distance, center + distance):
-                    if 1 <= index < spectrum.size:
-                        nearby.append(float(spectrum[index]))
-            floor = float(np.median(nearby)) if nearby else 0.0
+            valleys = []
+            for valley_mult in (harmonic - 0.5, harmonic + 0.5):
+                if valley_mult <= 0.2:
+                    continue
+                v_center = int(round(valley_mult * frequency / bin_hz))
+                v_left = max(1, v_center - valley_radius)
+                v_right = min(spectrum.size, v_center + valley_radius + 1)
+                if v_left < v_right:
+                    valleys.append(float(np.median(spectrum[v_left:v_right])))
+            if not valleys:
+                continue
+            floor = float(np.median(valleys))
             harmonic_scores.append(
                 20.0 * np.log10((peak + 1e-12) / (floor + 1e-12))
             )
         if len(harmonic_scores) >= 4:
-            scored.append((frequency, float(np.mean(harmonic_scores))))
+            core = harmonic_scores[:6]
+            core_mean = float(np.mean(core))
+            all_mean = float(np.mean(harmonic_scores[:12]))
+            score = 0.7 * core_mean + 0.3 * all_mean
+            odd_core = float(np.mean(core[0::2]))
+            even_core = float(np.mean(core[1::2])) if len(core) >= 2 else core_mean
+            strong_count = sum(1 for val in harmonic_scores if val >= 8.0)
+            strong_ratio = float(strong_count) / float(len(harmonic_scores))
+            scored.append((frequency, score))
+            details[frequency] = {
+                "core": core,
+                "odd_core": odd_core,
+                "even_core": even_core,
+                "strong_count": strong_count,
+                "strong_ratio": strong_ratio,
+            }
 
     scored.sort(key=lambda item: item[1], reverse=True)
     if not scored:
@@ -162,28 +232,75 @@ def refine_pitch_candidate(frame, candidate_hz, sample_rate,
             },
         )
 
+    def _effective_margin(target_f, target_score):
+        info = details[target_f]
+        is_true_fund = (
+            info["odd_core"] >= 5.0
+            and (info["even_core"] - info["odd_core"]) < 10.0
+        )
+        rivals = []
+        for f_other, s_other in scored:
+            if abs(f_other - target_f) <= 1e-6:
+                continue
+            if f_other > target_f and is_true_fund:
+                ratio = f_other / target_f
+                nearest_int = int(round(ratio))
+                if (
+                    nearest_int >= 3
+                    and (nearest_int % 2 == 1)
+                    and abs(ratio - nearest_int) < 0.03
+                ):
+                    non_mult = [
+                        info["core"][idx]
+                        for idx in range(len(info["core"]))
+                        if (idx + 1) % nearest_int != 0
+                    ]
+                    if non_mult and float(np.mean(non_mult)) >= 5.0:
+                        continue
+            rivals.append((f_other, s_other))
+        if not rivals:
+            return None
+        return target_score - rivals[0][1]
+
     best_frequency, best_score = scored[0]
-    margin = best_score - scored[1][1]
-    original_score = next(
-        (score for frequency, score in scored
-         if abs(frequency - candidate_hz) <= max(0.5, candidate_hz * 0.005)),
+    margin = _effective_margin(best_frequency, best_score)
+    orig_entry = next(
+        (
+            (frequency, score)
+            for frequency, score in scored
+            if abs(frequency - candidate_hz) <= max(0.5, candidate_hz * 0.005)
+        ),
         None,
     )
-    if (
-        original_score is not None
-        and original_score >= 30.0
-        and best_score - original_score < PITCH_HARMONIC_MARGIN_MIN_DB
-    ):
-        return float(candidate_hz), {
-            "candidate_hz": float(candidate_hz),
-            "score_db": original_score,
-            "margin_db": margin,
-            "reason": None,
-            "selection": "YIN candidate retained under strong harmonic support",
-        }
-    if best_score < PITCH_HARMONIC_SCORE_MIN_DB:
+    if orig_entry is not None:
+        orig_freq, orig_score = orig_entry
+        orig_info = details[orig_freq]
+        if (
+            orig_score >= PITCH_HARMONIC_SCORE_MIN_DB
+            and orig_info["odd_core"] >= 3.5
+            and (orig_info["even_core"] - orig_info["odd_core"]) < 8.0
+            and (best_score - orig_score) < 3.5
+        ):
+            orig_margin = _effective_margin(orig_freq, orig_score)
+            return float(orig_freq), {
+                "candidate_hz": float(orig_freq),
+                "score_db": orig_score,
+                "margin_db": orig_margin,
+                "reason": None,
+                "selection": "YIN candidate retained under harmonic support",
+            }
+
+    best_info = details[best_frequency]
+    if best_score < PITCH_HARMONIC_OVERRIDE_SCORE_MIN_DB:
         reason = "Weak harmonic support"
-    elif margin < PITCH_HARMONIC_MARGIN_MIN_DB:
+    elif margin is not None and margin < PITCH_HARMONIC_MARGIN_MIN_DB:
+        reason = "Ambiguous harmonic or subharmonic candidates"
+    elif (
+        orig_entry is not None
+        and best_frequency > orig_entry[0] * 1.5
+        and best_info["strong_count"] <= details[orig_entry[0]]["strong_count"]
+        and best_info["strong_ratio"] <= 0.55
+    ):
         reason = "Ambiguous harmonic or subharmonic candidates"
     else:
         reason = None
@@ -449,6 +566,299 @@ def build_frame_measurements(times, f0=None, f1=None, f2=None, f3=None,
     return result
 
 
+def recommended_formant_ceiling(
+    median_pitch_hz,
+    default_ceiling=5500.0,
+    pitch_threshold_hz=165.0,
+    low_pitch_ceiling=5000.0,
+    high_pitch_ceiling=5500.0,
+):
+    """Choose a pitch-aware Praat maximum_formant ceiling (5000 Hz for deeper voices)."""
+    pitch = _finite_or_none(median_pitch_hz)
+    if pitch is not None and pitch > 0.0:
+        if pitch < float(pitch_threshold_hz):
+            return float(low_pitch_ceiling)
+        return float(high_pitch_ceiling)
+    return float(default_ceiling)
+
+
+def validate_vowel_triangle(
+    baselines,
+    min_a_f1_hz=550.0,
+    min_au_distance=0.18,
+    min_au_f1_gap_hz=120.0,
+    min_triangle_area_hz2=45000.0,
+    max_i_f1_hz=480.0,
+    min_i_f2_hz=1800.0,
+    max_u_f1_hz=520.0,
+    max_u_f2_hz=1400.0,
+):
+    """Detect collapsed or mis-tracked F1/F2 vowel triangles across /a/, /i/, and /u/."""
+    baselines = baselines if isinstance(baselines, dict) else {}
+
+    def _get_f1_f2(key):
+        entry = baselines.get(key)
+        if not isinstance(entry, dict):
+            return None, None
+        f1 = _finite_or_none(entry.get("f1"))
+        f2 = _finite_or_none(entry.get("f2"))
+        if f1 is None or f2 is None or f1 <= 0.0 or f2 <= 0.0:
+            return None, None
+        return float(f1), float(f2)
+
+    a_f1, a_f2 = _get_f1_f2("vowel_a")
+    i_f1, i_f2 = _get_f1_f2("vowel_i")
+    u_f1, u_f2 = _get_f1_f2("vowel_u")
+
+    warnings = []
+    a_f1_too_low = False
+    au_too_close = False
+    i_invalid = False
+    u_invalid = False
+    collapsed = False
+    au_distance = None
+    au_f1_gap = None
+    triangle_area = None
+
+    if a_f1 is not None and a_f1 < float(min_a_f1_hz):
+        a_f1_too_low = True
+        collapsed = True
+        warnings.append(
+            f"/a/ F1 is unusually low ({a_f1:.0f} Hz < {min_a_f1_hz:.0f} Hz). "
+            "Try a wider, unrounded 'ah' (as in 'mama') or lower the Formant Ceiling (e.g. 5000 Hz) and re-record /a/."
+        )
+
+    if i_f1 is not None and (i_f1 > float(max_i_f1_hz) or i_f2 < float(min_i_f2_hz)):
+        i_invalid = True
+        warnings.append(
+            f"/i/ formants look mid/central (F1={i_f1:.0f} Hz, F2={i_f2:.0f} Hz; "
+            f"expected F1 <= {max_i_f1_hz:.0f} Hz and F2 >= {min_i_f2_hz:.0f} Hz). "
+            "Try a tighter, brighter 'ee' (not 'eh') and re-record /i/."
+        )
+
+    if u_f1 is not None and (u_f1 > float(max_u_f1_hz) or u_f2 > float(max_u_f2_hz)):
+        u_invalid = True
+        warnings.append(
+            f"/u/ formants look unrounded/front (F1={u_f1:.0f} Hz, F2={u_f2:.0f} Hz; "
+            f"expected F1 <= {max_u_f1_hz:.0f} Hz and F2 <= {max_u_f2_hz:.0f} Hz). "
+            "Try a more rounded, back 'oo' (as in 'boot') and re-record /u/."
+        )
+
+    if a_f1 is not None and u_f1 is not None:
+        au_f1_gap = float(a_f1 - u_f1)
+        mean_f1 = max(0.5 * (a_f1 + u_f1), 150.0)
+        mean_f2 = max(0.5 * (a_f2 + u_f2), 500.0)
+        au_distance = float(
+            np.hypot((a_f1 - u_f1) / mean_f1, (a_f2 - u_f2) / mean_f2) / np.sqrt(2.0)
+        )
+        if au_distance < float(min_au_distance) or au_f1_gap < float(min_au_f1_gap_hz):
+            au_too_close = True
+            collapsed = True
+            warnings.append(
+                f"Collapsed vowel triangle: /a/ ({a_f1:.0f}/{a_f2:.0f} Hz) is too close to "
+                f"/u/ ({u_f1:.0f}/{u_f2:.0f} Hz). Re-record /a/ with a wider jaw opening "
+                "or lower the Formant Ceiling."
+            )
+
+    if a_f1 is not None and i_f1 is not None and u_f1 is not None:
+        triangle_area = float(
+            0.5
+            * abs(
+                a_f1 * (i_f2 - u_f2)
+                + i_f1 * (u_f2 - a_f2)
+                + u_f1 * (a_f2 - i_f2)
+            )
+        )
+        if triangle_area < float(min_triangle_area_hz2):
+            collapsed = True
+            if not warnings:
+                warnings.append(
+                    f"Vowel triangle area is very small ({triangle_area:.0f} Hz^2). "
+                    "Re-record /a/ with a clear wide-open 'ah' or lower the Formant Ceiling."
+                )
+
+    return {
+        "valid": len(warnings) == 0,
+        "collapsed": bool(collapsed),
+        "a_f1_too_low": bool(a_f1_too_low),
+        "au_too_close": bool(au_too_close),
+        "i_invalid": bool(i_invalid),
+        "u_invalid": bool(u_invalid),
+        "au_distance": au_distance,
+        "au_f1_gap_hz": au_f1_gap,
+        "triangle_area_hz2": triangle_area,
+        "warnings": warnings,
+    }
+
+
+class LivePitchTracker:
+    """3-frame median smoother with isolated octave-jump and confidence/CPP guards."""
+
+    def __init__(
+        self,
+        median_window=3,
+        max_jump_semitones=10.5,
+        min_voicing_confidence=0.35,
+        min_cpp_db=0.40,
+        max_gap_frames=5,
+        confirm_jump_tolerance_st=4.0,
+    ):
+        self.median_window = max(1, int(median_window))
+        self.max_jump_semitones = float(max_jump_semitones)
+        self.min_voicing_confidence = float(min_voicing_confidence)
+        self.min_cpp_db = float(min_cpp_db)
+        self.max_gap_frames = max(0, int(max_gap_frames))
+        self.confirm_jump_tolerance_st = float(confirm_jump_tolerance_st)
+        self._recent = deque(maxlen=self.median_window)
+        self._pending_jump = None
+        self._miss_count = 0
+
+    def reset(self):
+        self._recent.clear()
+        self._pending_jump = None
+        self._miss_count = 0
+
+    def update(
+        self,
+        pitch_hz,
+        voicing_confidence=None,
+        cpp_db=None,
+        min_voicing_confidence=None,
+    ):
+        pitch = _finite_or_none(pitch_hz)
+        if pitch is None or pitch <= 0.0:
+            self._miss_count += 1
+            if self._miss_count > self.max_gap_frames:
+                self.reset()
+            return None
+
+        conf = _finite_or_none(voicing_confidence)
+        cpp = _finite_or_none(cpp_db)
+        min_conf = (
+            self.min_voicing_confidence
+            if min_voicing_confidence is None
+            else float(min_voicing_confidence)
+        )
+        if conf is not None and conf < min_conf:
+            self._miss_count += 1
+            if self._miss_count > self.max_gap_frames:
+                self.reset()
+            return None
+        if cpp is not None and cpp < self.min_cpp_db:
+            self._miss_count += 1
+            if self._miss_count > self.max_gap_frames:
+                self.reset()
+            return None
+        if cpp is not None and conf is not None and cpp < 0.75 and conf < 0.55:
+            self._miss_count += 1
+            if self._miss_count > self.max_gap_frames:
+                self.reset()
+            return None
+
+        if self._recent:
+            ref_pitch = float(np.median(self._recent))
+            jump_st = abs(12.0 * np.log2(pitch / ref_pitch))
+            if jump_st > self.max_jump_semitones:
+                if (
+                    self._pending_jump is not None
+                    and abs(12.0 * np.log2(pitch / self._pending_jump))
+                    <= self.confirm_jump_tolerance_st
+                ):
+                    self._recent.clear()
+                    self._recent.append(self._pending_jump)
+                    self._recent.append(float(pitch))
+                    self._pending_jump = None
+                    self._miss_count = 0
+                    return float(np.median(self._recent))
+                self._pending_jump = float(pitch)
+                return None
+
+        self._pending_jump = None
+        self._miss_count = 0
+        self._recent.append(float(pitch))
+        return float(np.median(self._recent))
+
+
+def filter_pitch_outliers(
+    pitches,
+    max_jump_semitones=10.5,
+    median_window=3,
+    max_gap_frames=5,
+):
+    """Reject isolated octave-jump spikes and apply a 3-frame rolling median over voiced runs."""
+    arr = np.asarray(
+        [np.nan if _finite_or_none(v) is None else float(v) for v in pitches],
+        dtype=np.float64,
+    )
+    arr[(~np.isfinite(arr)) | (arr <= 0.0)] = np.nan
+    n = arr.size
+    if n == 0:
+        return arr
+
+    # First pass: reject isolated single-frame spikes that jump > max_jump_semitones
+    # away from adjacent voiced context (without dropping genuine sustained register shifts).
+    cleaned = arr.copy()
+    valid_idx = np.flatnonzero(np.isfinite(cleaned))
+    if valid_idx.size >= 3:
+        for k, idx in enumerate(valid_idx):
+            val = cleaned[idx]
+            prev_vals = []
+            for j in range(k - 1, max(-1, k - 4), -1):
+                p_idx = valid_idx[j]
+                if idx - p_idx <= max_gap_frames + 2 and np.isfinite(cleaned[p_idx]):
+                    prev_vals.append(cleaned[p_idx])
+                    if len(prev_vals) >= 2:
+                        break
+            next_vals = []
+            for j in range(k + 1, min(valid_idx.size, k + 4)):
+                n_idx = valid_idx[j]
+                if n_idx - idx <= max_gap_frames + 2 and np.isfinite(cleaned[n_idx]):
+                    next_vals.append(cleaned[n_idx])
+                    if len(next_vals) >= 2:
+                        break
+
+            if prev_vals and next_vals:
+                prev_med = float(np.median(prev_vals))
+                next_med = float(np.median(next_vals))
+                jump_prev = abs(12.0 * np.log2(val / prev_med))
+                jump_next = abs(12.0 * np.log2(val / next_med))
+                neighbor_diff = abs(12.0 * np.log2(prev_med / next_med))
+                if (
+                    jump_prev > float(max_jump_semitones)
+                    and jump_next > float(max_jump_semitones)
+                    and neighbor_diff <= float(max_jump_semitones)
+                ):
+                    cleaned[idx] = np.nan
+            elif prev_vals and not next_vals:
+                # Trailing isolated single-frame spike at end of voiced run
+                prev_med = float(np.median(prev_vals))
+                if abs(12.0 * np.log2(val / prev_med)) > float(max_jump_semitones):
+                    cleaned[idx] = np.nan
+            elif next_vals and not prev_vals:
+                # Leading isolated single-frame spike at onset of voiced run
+                next_med = float(np.median(next_vals))
+                if abs(12.0 * np.log2(val / next_med)) > float(max_jump_semitones):
+                    cleaned[idx] = np.nan
+
+    # Second pass: causal 3-frame rolling median (preserving NaN gaps cleanly)
+    win = max(1, int(median_window))
+    if win <= 1:
+        return cleaned
+    out = np.full(n, np.nan, dtype=np.float64)
+    buf = deque(maxlen=win)
+    gap = 0
+    for idx, val in enumerate(cleaned):
+        if not np.isfinite(val):
+            gap += 1
+            if gap > int(max_gap_frames):
+                buf.clear()
+            continue
+        gap = 0
+        buf.append(float(val))
+        out[idx] = float(np.median(buf))
+    return out
+
+
 def compute_cpp(spectrum, sample_rate):
     """Return a basic cepstral peak-prominence estimate, not standardized CPPS."""
     spectrum = np.asarray(spectrum, dtype=np.float64).reshape(-1)
@@ -545,6 +955,8 @@ def _invalid_brightness_result(mode, fmin_hz, effective_fmax, reason, clipped=Fa
         "spectral_flatness": None,
         "periodicity": periodicity,
         "snr_est_db": None,
+        "sibilant_energy_ratio": None,
+        "cpp_db": None,
         "high_low_ratio_db": None,
         "spectral_slope_db_per_khz": None,
         "high_freq_harmonic_ratio": None,
@@ -658,6 +1070,16 @@ def compute_frame_brightness(
         else None
     )
 
+    cpp_db = compute_cpp(spectrum, sr)
+    sibilant_ratio = None
+    if sr >= 10000.0:
+        mid_mask = (freqs >= 300.0) & (freqs <= 3500.0)
+        hi_mask = (freqs > 3500.0) & (freqs <= sr * 0.475)
+        if np.any(mid_mask) and np.any(hi_mask):
+            e_mid = float(np.sum(spectrum[mid_mask] ** 2))
+            e_hi = float(np.sum(spectrum[hi_mask] ** 2))
+            sibilant_ratio = float(e_hi / max(e_mid, 1e-24))
+
     rejection_reason = None
     if mode == BRIGHTNESS_MODE_VOICED:
         is_periodic = (ac_peak >= 0.45) or (
@@ -669,6 +1091,21 @@ def compute_frame_brightness(
             rejection_reason = "Noise-like spectrum (high flatness)"
         elif not is_periodic:
             rejection_reason = "Unvoiced or weak periodicity"
+        elif sibilant_ratio is not None and (
+            sibilant_ratio >= 0.35
+            or (sibilant_ratio >= 0.20 and eff_periodicity < 0.72)
+        ):
+            rejection_reason = "Sibilant or high-frequency frication noise"
+        elif eff_periodicity < 0.65 and cpp_db is not None and cpp_db < 0.85:
+            rejection_reason = "Weak vocal periodicity / fricative noise"
+        elif (
+            hnr_db is not None
+            and np.isfinite(hnr_db)
+            and float(hnr_db) < 2.0
+            and sibilant_ratio is not None
+            and sibilant_ratio >= 0.15
+        ):
+            rejection_reason = "Sibilant or noisy voiced consonant"
         elif snr_est_db is not None and snr_est_db < 6.0:
             rejection_reason = "Low SNR near background noise floor"
     else:
@@ -687,6 +1124,8 @@ def compute_frame_brightness(
         )
         res["spectral_flatness"] = band_flatness
         res["snr_est_db"] = snr_est_db
+        res["sibilant_energy_ratio"] = sibilant_ratio
+        res["cpp_db"] = cpp_db
         return res
 
     centroid_hz = float(np.sum(band_freqs * band_mag) / total_mag)
@@ -771,6 +1210,8 @@ def compute_frame_brightness(
         "spectral_flatness": band_flatness,
         "periodicity": eff_periodicity,
         "snr_est_db": snr_est_db,
+        "sibilant_energy_ratio": sibilant_ratio,
+        "cpp_db": cpp_db,
         "high_low_ratio_db": high_low_ratio_db,
         "spectral_slope_db_per_khz": spectral_slope_db_per_khz,
         "high_freq_harmonic_ratio": high_freq_harmonic_ratio,
@@ -845,6 +1286,122 @@ def _entry_brightness_centroid(entry, analysis_mode=BRIGHTNESS_MODE_VOICED):
     return _finite_or_none(entry.get("centroid"))
 
 
+def blend_vowel_baselines(
+    f1_hz,
+    f2_hz,
+    baselines,
+    analysis_mode=BRIGHTNESS_MODE_VOICED,
+    power=2.0,
+    max_distance=0.75,
+):
+    """Smoothly blend calibrated /a/, /i/, /u/ baselines by inverse distance in F1/F2 space."""
+    f1 = _finite_or_none(f1_hz)
+    f2 = _finite_or_none(f2_hz)
+    if f1 is None or f2 is None or f1 <= 0.0 or f2 <= 0.0 or not isinstance(baselines, dict):
+        return None
+
+    candidates = []
+    for key, tag in (("vowel_a", "/a/"), ("vowel_i", "/i/"), ("vowel_u", "/u/")):
+        entry = baselines.get(key)
+        if not isinstance(entry, dict):
+            continue
+        ref_f1 = _finite_or_none(entry.get("f1"))
+        ref_f2 = _finite_or_none(entry.get("f2"))
+        ref_hz = _entry_brightness_centroid(entry, analysis_mode)
+        if (
+            ref_f1 is None
+            or ref_f2 is None
+            or ref_f1 <= 0.0
+            or ref_f2 <= 0.0
+            or ref_hz is None
+            or ref_hz <= 0.0
+        ):
+            continue
+        distance = float(
+            np.hypot(
+                (f1 - ref_f1) / max(ref_f1, 150.0),
+                (f2 - ref_f2) / max(ref_f2, 500.0),
+            )
+            / np.sqrt(2.0)
+        )
+        candidates.append((distance, key, tag, entry, float(ref_hz)))
+
+    if not candidates:
+        return None
+
+    candidates.sort(key=lambda item: item[0])
+    min_dist = candidates[0][0]
+    if min_dist > float(max_distance):
+        return None
+
+    if min_dist <= 1e-4:
+        raw_weights = [1.0 if idx == 0 else 0.0 for idx in range(len(candidates))]
+    else:
+        raw_weights = [
+            1.0 / ((dist + 0.03) ** float(power))
+            for dist, _, _, _, _ in candidates
+        ]
+    weight_sum = float(sum(raw_weights))
+    if weight_sum <= 0.0:
+        return None
+
+    norm_weights = [w / weight_sum for w in raw_weights]
+    blended_hz = sum(
+        w * ref_hz for w, (_, _, _, _, ref_hz) in zip(norm_weights, candidates)
+    )
+
+    def _blend_optional(field):
+        num = 0.0
+        den = 0.0
+        for w, (_, _, _, entry, _) in zip(norm_weights, candidates):
+            val = _finite_or_none(entry.get(field))
+            if val is not None:
+                num += w * val
+                den += w
+        return float(num / den) if den > 0.0 else None
+
+    blended_entry = {
+        "centroid": float(blended_hz),
+        "pitch": _blend_optional("pitch"),
+        "weight": _blend_optional("weight"),
+        "h1_h2_star": _blend_optional("h1_h2_star"),
+    }
+    if analysis_mode == BRIGHTNESS_MODE_WHOLE_SPEECH:
+        blended_entry["brightness_whole_speech_median_hz"] = float(blended_hz)
+    else:
+        blended_entry["brightness_voiced_median_hz"] = float(blended_hz)
+
+    weighted_rows = sorted(
+        [
+            (w, key, tag)
+            for w, (_, key, tag, _, _) in zip(norm_weights, candidates)
+        ],
+        key=lambda item: item[0],
+        reverse=True,
+    )
+    weights_dict = {tag: float(w) for w, _, tag in weighted_rows}
+    dom_w, dom_key, dom_tag = weighted_rows[0]
+    if dom_w >= 0.75 or len(weighted_rows) == 1:
+        tag = dom_tag
+        key = dom_key
+        status = "matched"
+    else:
+        second_tag = weighted_rows[1][2]
+        tag = f"{dom_tag}–{second_tag}"
+        key = "vowel_blend"
+        status = "blended"
+
+    return {
+        "entry": blended_entry,
+        "tag": tag,
+        "key": key,
+        "reference_hz": float(blended_hz),
+        "status": status,
+        "weights": weights_dict,
+        "min_distance": float(min_dist),
+    }
+
+
 def resolve_brightness_reference(
     mode_name,
     baselines,
@@ -852,8 +1409,10 @@ def resolve_brightness_reference(
     f2_hz=np.nan,
     formant_valid=True,
     analysis_mode=BRIGHTNESS_MODE_VOICED,
+    blend_vowels=True,
+    fallback_to_speaking=True,
 ):
-    """Resolve calibrated reference strictly without silently comparing unrelated vowels."""
+    """Resolve calibrated reference smoothly across calibrated vowels or explicit baselines."""
     baselines = baselines if isinstance(baselines, dict) else {}
     tag_map = {
         "vowel_a": "/a/",
@@ -901,52 +1460,434 @@ def resolve_brightness_reference(
             "classification": None,
         }
 
-    # Auto (Vowel-Aware) mode: match ONLY accepted calibrated vowels; never substitute unrelated vowels.
+    # Auto (Vowel-Aware) mode: smoothly blend calibrated vowels by inverse F1/F2 distance
+    # when formants are valid; fall back cleanly to Speaking when formants are uncertain.
     f1 = _finite_or_none(f1_hz)
     f2 = _finite_or_none(f2_hz)
-    if not formant_valid or f1 is None or f2 is None or f1 <= 0 or f2 <= 0:
-        return {
-            "entry": None,
-            "tag": None,
-            "key": None,
-            "reference_hz": None,
-            "status": "unknown_vowel",
-            "classification": {"label": None, "reliability": 0.0, "reason": "Formants unavailable"},
-        }
+    has_formants = bool(formant_valid and f1 is not None and f2 is not None and f1 > 0 and f2 > 0)
+    classification = (
+        classify_vowel_reference(f1, f2, baselines)
+        if has_formants
+        else {"label": None, "reliability": 0.0, "reason": "Formants unavailable"}
+    )
 
-    classification = classify_vowel_reference(f1, f2, baselines)
-    label = classification.get("label")
-    reliability = float(classification.get("reliability") or 0.0)
-    key = label_to_key.get(label) if label and reliability >= 0.35 else None
-    if key is None:
-        return {
-            "entry": None,
-            "tag": None,
-            "key": None,
-            "reference_hz": None,
-            "status": "unknown_vowel",
-            "classification": classification,
-        }
+    if has_formants and blend_vowels:
+        blended = blend_vowel_baselines(f1, f2, baselines, analysis_mode=analysis_mode)
+        if blended is not None:
+            blended["classification"] = classification
+            return blended
+    elif has_formants:
+        label = classification.get("label")
+        reliability = float(classification.get("reliability") or 0.0)
+        key = label_to_key.get(label) if label and reliability >= 0.35 else None
+        if key is not None:
+            entry = baselines.get(key)
+            ref_hz = _entry_brightness_centroid(entry, analysis_mode)
+            if isinstance(entry, dict) and ref_hz is not None and ref_hz > 0:
+                return {
+                    "entry": entry,
+                    "tag": tag_map[key],
+                    "key": key,
+                    "reference_hz": ref_hz,
+                    "status": "matched",
+                    "classification": classification,
+                }
 
-    entry = baselines.get(key)
-    ref_hz = _entry_brightness_centroid(entry, analysis_mode)
-    if not isinstance(entry, dict) or ref_hz is None or ref_hz <= 0:
-        return {
-            "entry": None,
-            "tag": None,
-            "key": key,
-            "reference_hz": None,
-            "status": "missing_reference",
-            "classification": classification,
-        }
+    if fallback_to_speaking:
+        spk_entry = baselines.get("speaking")
+        spk_hz = _entry_brightness_centroid(spk_entry, analysis_mode)
+        if isinstance(spk_entry, dict) and spk_hz is not None and spk_hz > 0:
+            return {
+                "entry": spk_entry,
+                "tag": "spk (fallback)",
+                "key": "speaking",
+                "reference_hz": spk_hz,
+                "status": "speaking_fallback",
+                "weights": {},
+                "classification": classification,
+            }
+
     return {
-        "entry": entry,
-        "tag": tag_map[key],
-        "key": key,
-        "reference_hz": ref_hz,
-        "status": "matched",
+        "entry": None,
+        "tag": None,
+        "key": None,
+        "reference_hz": None,
+        "status": "unknown_vowel",
         "classification": classification,
     }
+
+
+def compute_delta_f(f1_hz, f2_hz, f3_hz):
+    """Compute formant-spacing resonance estimate ΔF from strictly validated F1, F2, F3."""
+    f1 = _finite_or_none(f1_hz)
+    f2 = _finite_or_none(f2_hz)
+    f3 = _finite_or_none(f3_hz)
+    if f1 is None or f2 is None or f3 is None:
+        return None
+    if not (150.0 <= f1 <= 1150.0 and 550.0 <= f2 <= 3200.0 and 1600.0 <= f3 <= 4000.0):
+        return None
+    if (f2 - f1) < 150.0 or (f3 - f2) < 250.0:
+        return None
+    return float((0.5 * f1 + 1.5 * f2 + 2.5 * f3) / 8.75)
+
+
+def entry_delta_f(entry):
+    """Extract ΔF from a baseline entry, deriving from F1/F2/F3 for older baselines."""
+    if not isinstance(entry, dict):
+        return None
+    stored = _finite_or_none(entry.get("delta_f"))
+    if stored is not None and stored > 0.0:
+        return float(stored)
+    return compute_delta_f(entry.get("f1"), entry.get("f2"), entry.get("f3"))
+
+
+def compute_resonance_shift_pct(live_delta_f, ref_delta_f):
+    """Return percentage shift ((live_delta_f - ref_delta_f) / ref_delta_f) * 100."""
+    live = _finite_or_none(live_delta_f)
+    ref = _finite_or_none(ref_delta_f)
+    if live is None or ref is None or live <= 0.0 or ref <= 0.0:
+        return None
+    return float(((live - ref) / ref) * 100.0)
+
+
+def blend_vowel_delta_f(
+    f1_hz,
+    f2_hz,
+    baselines,
+    f3_hz=np.nan,
+    power=2.0,
+    max_log_distance=1.5,
+):
+    """Blend calibrated /a/, /i/, /u/ ΔF baselines via scale-invariant log(F2/F1) distance."""
+    f1 = _finite_or_none(f1_hz)
+    f2 = _finite_or_none(f2_hz)
+    f3 = _finite_or_none(f3_hz)
+    if f1 is None or f2 is None or f1 <= 0.0 or f2 <= 0.0 or not isinstance(baselines, dict):
+        return None
+
+    candidates = []
+    for key, tag in (("vowel_a", "/a/"), ("vowel_i", "/i/"), ("vowel_u", "/u/")):
+        entry = baselines.get(key)
+        if not isinstance(entry, dict):
+            continue
+        ref_f1 = _finite_or_none(entry.get("f1"))
+        ref_f2 = _finite_or_none(entry.get("f2"))
+        ref_f3 = _finite_or_none(entry.get("f3"))
+        ref_df = entry_delta_f(entry)
+        if (
+            ref_f1 is None
+            or ref_f2 is None
+            or ref_f1 <= 0.0
+            or ref_f2 <= 0.0
+            or ref_df is None
+            or ref_df <= 0.0
+        ):
+            continue
+        d_f21 = float(np.log(f2 / f1) - np.log(ref_f2 / ref_f1))
+        if f3 is not None and f3 > 0.0 and ref_f3 is not None and ref_f3 > 0.0:
+            d_f31 = float(np.log(f3 / f1) - np.log(ref_f3 / ref_f1))
+            distance = float(np.hypot(d_f21, 0.5 * d_f31))
+        else:
+            distance = abs(d_f21)
+        candidates.append((distance, key, tag, entry, float(ref_df)))
+
+    if not candidates:
+        return None
+
+    candidates.sort(key=lambda item: item[0])
+    min_dist = candidates[0][0]
+    if min_dist > float(max_log_distance):
+        return None
+
+    if min_dist <= 1e-4:
+        raw_weights = [1.0 if idx == 0 else 0.0 for idx in range(len(candidates))]
+    else:
+        raw_weights = [
+            1.0 / ((dist + 0.05) ** float(power))
+            for dist, _, _, _, _ in candidates
+        ]
+    weight_sum = float(sum(raw_weights))
+    if weight_sum <= 0.0:
+        return None
+
+    norm_weights = [w / weight_sum for w in raw_weights]
+    blended_df = sum(
+        w * ref_df for w, (_, _, _, _, ref_df) in zip(norm_weights, candidates)
+    )
+
+    def _blend_optional(field):
+        num = 0.0
+        den = 0.0
+        for w, (_, _, _, entry, _) in zip(norm_weights, candidates):
+            val = _finite_or_none(entry.get(field))
+            if val is not None:
+                num += w * val
+                den += w
+        return float(num / den) if den > 0.0 else None
+
+    blended_entry = {
+        "delta_f": float(blended_df),
+        "pitch": _blend_optional("pitch"),
+        "weight": _blend_optional("weight"),
+        "h1_h2_star": _blend_optional("h1_h2_star"),
+    }
+
+    weighted_rows = sorted(
+        [
+            (w, key, tag)
+            for w, (_, key, tag, _, _) in zip(norm_weights, candidates)
+        ],
+        key=lambda item: item[0],
+        reverse=True,
+    )
+    weights_dict = {tag: float(w) for w, _, tag in weighted_rows}
+    dom_w, dom_key, dom_tag = weighted_rows[0]
+    if dom_w >= 0.75 or len(weighted_rows) == 1:
+        tag = dom_tag
+        key = dom_key
+        status = "matched"
+    else:
+        second_tag = weighted_rows[1][2]
+        tag = f"{dom_tag}–{second_tag}"
+        key = "vowel_blend"
+        status = "blended"
+
+    return {
+        "entry": blended_entry,
+        "tag": tag,
+        "key": key,
+        "reference_hz": float(blended_df),
+        "status": status,
+        "weights": weights_dict,
+        "min_distance": float(min_dist),
+    }
+
+
+def resolve_resonance_reference(
+    mode_name,
+    baselines,
+    f1_hz=np.nan,
+    f2_hz=np.nan,
+    f3_hz=np.nan,
+    formant_valid=True,
+    fallback_to_speaking=True,
+):
+    """Resolve calibrated ΔF resonance reference using scale-invariant vowel blending."""
+    baselines = baselines if isinstance(baselines, dict) else {}
+    tag_map = {
+        "vowel_a": "/a/",
+        "vowel_i": "/i/",
+        "vowel_u": "/u/",
+        "speaking": "spk",
+    }
+    explicit_map = {
+        "Ref: Speaking": "speaking",
+        "Ref: /a/ (ah)": "vowel_a",
+        "Ref: /i/ (ee)": "vowel_i",
+        "Ref: /u/ (oo)": "vowel_u",
+    }
+
+    if not baselines:
+        return {
+            "entry": None,
+            "tag": None,
+            "key": None,
+            "reference_hz": None,
+            "status": "uncalibrated",
+        }
+
+    if mode_name in explicit_map:
+        key = explicit_map[mode_name]
+        entry = baselines.get(key)
+        ref_df = entry_delta_f(entry)
+        if not isinstance(entry, dict) or ref_df is None or ref_df <= 0.0:
+            return {
+                "entry": None,
+                "tag": None,
+                "key": key,
+                "reference_hz": None,
+                "status": "missing_reference",
+            }
+        return {
+            "entry": entry,
+            "tag": tag_map[key],
+            "key": key,
+            "reference_hz": ref_df,
+            "status": "matched",
+        }
+
+    f1 = _finite_or_none(f1_hz)
+    f2 = _finite_or_none(f2_hz)
+    f3 = _finite_or_none(f3_hz)
+    has_formants = bool(formant_valid and f1 is not None and f2 is not None and f1 > 0.0 and f2 > 0.0)
+    if has_formants:
+        blended = blend_vowel_delta_f(f1, f2, baselines, f3_hz=f3)
+        if blended is not None:
+            return blended
+
+    if fallback_to_speaking:
+        spk_entry = baselines.get("speaking")
+        spk_df = entry_delta_f(spk_entry)
+        if isinstance(spk_entry, dict) and spk_df is not None and spk_df > 0.0:
+            return {
+                "entry": spk_entry,
+                "tag": "spk (fallback)",
+                "key": "speaking",
+                "reference_hz": spk_df,
+                "status": "speaking_fallback",
+                "weights": {},
+            }
+
+    return {
+        "entry": None,
+        "tag": None,
+        "key": None,
+        "reference_hz": None,
+        "status": "unknown_vowel",
+    }
+
+
+def check_vowel_nucleus(
+    voiced,
+    zcr=None,
+    sibilant_ratio=None,
+    hnr_db=None,
+    cpp_db=None,
+    delta_f_hz=None,
+    prev_delta_f_hz=None,
+    max_zcr=0.12,
+    max_sibilant_ratio=0.30,
+    min_hnr_db=7.0,
+    min_cpp_db=0.45,
+    max_delta_f_jump_pct=25.0,
+):
+    """Gate frames to clean voiced vowel nuclei before updating resonance/brightness."""
+    if not voiced:
+        return False, "Unvoiced / below noise gate"
+    zcr_val = _finite_or_none(zcr)
+    if zcr_val is not None and zcr_val > float(max_zcr):
+        return False, "High ZCR (consonant/fricative)"
+    sib_val = _finite_or_none(sibilant_ratio)
+    if sib_val is not None and sib_val > float(max_sibilant_ratio):
+        return False, "Sibilant / high-frequency noise"
+    hnr_val = _finite_or_none(hnr_db)
+    if hnr_val is not None and hnr_val < float(min_hnr_db):
+        return False, "Low HNR (weak periodicity)"
+    cpp_val = _finite_or_none(cpp_db)
+    if cpp_val is not None and cpp_val < float(min_cpp_db):
+        return False, "Low CPP (weak periodicity)"
+    cur_df = _finite_or_none(delta_f_hz)
+    prev_df = _finite_or_none(prev_delta_f_hz)
+    if cur_df is not None and prev_df is not None and prev_df > 0.0:
+        jump_pct = abs(cur_df - prev_df) / prev_df * 100.0
+        if jump_pct > float(max_delta_f_jump_pct):
+            return False, "Single-frame formant jump (>25%)"
+    return True, None
+
+
+class ResonanceSmoother:
+    """Rolling median + EMA smoother with consonant/pause hold and formant-jump guard."""
+
+    def __init__(
+        self,
+        median_window=5,
+        ema_alpha=0.30,
+        max_jump_pct=25.0,
+        hold_max_ticks=4,
+    ):
+        self.median_window = max(1, int(median_window))
+        self.ema_alpha = float(np.clip(ema_alpha, 0.05, 1.0))
+        self.max_jump_pct = float(max_jump_pct)
+        self.hold_max_ticks = max(0, int(hold_max_ticks))
+        self._hz_buf = deque(maxlen=self.median_window)
+        self._pct_buf = deque(maxlen=self.median_window)
+        self._ema_hz = None
+        self._ema_pct = None
+        self.last_delta_f = None
+        self._pending_delta_f = None
+        self._miss_ticks = 0
+
+    def reset(self):
+        self._hz_buf.clear()
+        self._pct_buf.clear()
+        self._ema_hz = None
+        self._ema_pct = None
+        self.last_delta_f = None
+        self._pending_delta_f = None
+        self._miss_ticks = 0
+
+    def set_median_window(self, window_size):
+        win = max(1, int(window_size))
+        self.median_window = win
+        self._hz_buf = deque(self._hz_buf, maxlen=win)
+        self._pct_buf = deque(self._pct_buf, maxlen=win)
+
+    def is_delta_f_spike(self, delta_f_hz):
+        cur = _finite_or_none(delta_f_hz)
+        if cur is None or cur <= 0.0:
+            return True
+        if self.last_delta_f is None or self.last_delta_f <= 0.0:
+            return False
+        jump_pct = abs(cur - self.last_delta_f) / self.last_delta_f * 100.0
+        if jump_pct <= self.max_jump_pct:
+            self._pending_delta_f = None
+            return False
+        if self._pending_delta_f is not None and self._pending_delta_f > 0.0:
+            confirm_pct = abs(cur - self._pending_delta_f) / self._pending_delta_f * 100.0
+            if confirm_pct <= 12.0:
+                self._pending_delta_f = None
+                return False
+        self._pending_delta_f = float(cur)
+        return True
+
+    def push_valid(self, raw_hz, shift_pct=None, delta_f_hz=None):
+        self._miss_ticks = 0
+        self._pending_delta_f = None
+        df = _finite_or_none(delta_f_hz)
+        if df is not None and df > 0.0:
+            self.last_delta_f = float(df)
+
+        hz_val = _finite_or_none(raw_hz)
+        if hz_val is not None and hz_val > 0.0:
+            self._hz_buf.append(float(hz_val))
+            med_hz = float(np.median(self._hz_buf))
+            if self._ema_hz is None:
+                self._ema_hz = med_hz
+            else:
+                self._ema_hz = self.ema_alpha * med_hz + (1.0 - self.ema_alpha) * self._ema_hz
+
+        pct_val = _finite_or_none(shift_pct)
+        if pct_val is not None:
+            self._pct_buf.append(float(pct_val))
+            med_pct = float(np.median(self._pct_buf))
+            if self._ema_pct is None:
+                self._ema_pct = med_pct
+            else:
+                self._ema_pct = self.ema_alpha * med_pct + (1.0 - self.ema_alpha) * self._ema_pct
+
+        return self._ema_hz, self._ema_pct
+
+    def on_non_vowel(self, is_silence=False):
+        self._miss_ticks += 1
+        if (
+            self._miss_ticks <= self.hold_max_ticks
+            and self._ema_hz is not None
+            and self._ema_pct is not None
+        ):
+            return {
+                "held": True,
+                "active": True,
+                "hz": float(self._ema_hz),
+                "pct": float(self._ema_pct),
+            }
+        if is_silence:
+            self.reset()
+        return {
+            "held": False,
+            "active": False,
+            "hz": None,
+            "pct": None,
+        }
 
 
 def check_baseline_compatibility(
@@ -1028,8 +1969,24 @@ def check_baseline_compatibility(
     }
 
 
-def rolling_brightness_stats(values, window_size=3):
-    """Causal rolling median over finite values without interpolating across invalid gaps."""
+def trimmed_brightness_smooth(values, trim_fraction=0.2):
+    """Return a trimmed mean (falling back to median for small buffers) over finite values."""
+    vals = sorted(
+        numeric for numeric in (_finite_or_none(v) for v in values)
+        if numeric is not None
+    )
+    if not vals:
+        return None
+    if len(vals) <= 2:
+        return float(np.median(vals))
+    k = max(1, int(np.floor(len(vals) * float(trim_fraction))))
+    if 2 * k >= len(vals):
+        return float(np.median(vals))
+    return float(np.mean(vals[k:-k]))
+
+
+def rolling_brightness_stats(values, window_size=7, max_gap_frames=2):
+    """Causal rolling trimmed/median smoother over finite values without filling invalid gaps."""
     arr = np.asarray([
         np.nan if _finite_or_none(v) is None else float(v)
         for v in values
@@ -1037,14 +1994,20 @@ def rolling_brightness_stats(values, window_size=3):
     out = np.full(arr.shape, np.nan, dtype=np.float64)
     win = max(1, int(window_size))
     buf = []
+    gap_count = 0
     for idx, val in enumerate(arr):
         if not np.isfinite(val):
-            buf.clear()
+            gap_count += 1
+            if gap_count > int(max_gap_frames):
+                buf.clear()
             continue
+        gap_count = 0
         buf.append(float(val))
         if len(buf) > win:
             buf.pop(0)
-        out[idx] = float(np.median(buf))
+        smoothed = trimmed_brightness_smooth(buf)
+        if smoothed is not None:
+            out[idx] = smoothed
     return out
 
 
@@ -1054,6 +2017,7 @@ def extract_calibration_brightness_baseline(
     step_key,
     settings,
     device_info=None,
+    formant_ceiling_override=None,
 ):
     """Extract robust calibration brightness and voice baseline from a recorded step clip."""
     signal = np.asarray(samples).reshape(-1)
@@ -1071,7 +2035,7 @@ def extract_calibration_brightness_baseline(
     fmax_hz = float(settings.get("brightness_max_hz", DEFAULT_BRIGHTNESS_MAX_HZ))
     noise_gate = float(settings.get("noise_gate_threshold", 0.012))
     p_min = float(settings.get("pitch_min", 65.0))
-    p_max = float(settings.get("pitch_max", 800.0))
+    p_max = float(settings.get("pitch_max", 450.0))
     min_pitch_quality = float(settings.get("minimum_pitch_reliability", 0.35))
     min_formant_quality = float(settings.get("minimum_formant_reliability", 0.35))
     capture_formants = step_key != "speaking"
@@ -1083,22 +2047,48 @@ def extract_calibration_brightness_baseline(
             "warnings": ["Recording is too short for calibration analysis."],
         }
 
-    track_data = analyze_speech(
-        y.astype(np.float32),
-        sr,
-        pitch_min=p_min,
-        pitch_max=p_max,
-        formant_ceiling=float(settings.get("formant_ceiling", 5500.0)),
-        frame_length=frame_len,
-        hop_length=hop_len,
-        smoothing_frames=int(settings.get("formant_smoothing_frames", 3)),
-        minimum_formant_reliability=min_formant_quality,
-        speech_rms_threshold=noise_gate,
-        formant_time_step=float(settings.get("formant_time_step_ms", 20)) / 1000.0,
-        formant_window_length=float(settings.get("formant_window_ms", 25)) / 1000.0,
-        formant_pre_emphasis=float(settings.get("formant_pre_emphasis_hz", 50)),
-        formant_count=int(settings.get("formant_count", 5)),
+    override_val = _finite_or_none(formant_ceiling_override)
+    manual_ceiling = override_val is not None and override_val > 0.0
+    initial_ceiling = (
+        float(override_val)
+        if manual_ceiling
+        else float(settings.get("formant_ceiling", 5500.0))
     )
+    effective_ceiling = initial_ceiling
+
+    def _run_analysis(ceiling_hz):
+        return analyze_speech(
+            y.astype(np.float32),
+            sr,
+            pitch_min=p_min,
+            pitch_max=p_max,
+            formant_ceiling=float(ceiling_hz),
+            frame_length=frame_len,
+            hop_length=hop_len,
+            smoothing_frames=int(settings.get("formant_smoothing_frames", 3)),
+            minimum_formant_reliability=min_formant_quality,
+            speech_rms_threshold=noise_gate,
+            formant_time_step=float(settings.get("formant_time_step_ms", 20)) / 1000.0,
+            formant_window_length=float(settings.get("formant_window_ms", 25)) / 1000.0,
+            formant_pre_emphasis=float(settings.get("formant_pre_emphasis_hz", 50)),
+            formant_count=int(settings.get("formant_count", 5)),
+        )
+
+    track_data = _run_analysis(effective_ceiling)
+    if not manual_ceiling:
+        voiced_pitches_est = [
+            float(p)
+            for p, v in zip(track_data.get("pitch_hz", []), track_data.get("voiced", []))
+            if v and p is not None and np.isfinite(p) and p > 0
+        ]
+        if voiced_pitches_est:
+            med_pitch_est = float(np.median(voiced_pitches_est))
+            pitch_aware_ceiling = recommended_formant_ceiling(
+                med_pitch_est, default_ceiling=initial_ceiling
+            )
+            if abs(pitch_aware_ceiling - initial_ceiling) >= 1.0:
+                effective_ceiling = pitch_aware_ceiling
+                track_data = _run_analysis(effective_ceiling)
 
     times = track_data.get("times_s", [])
     n_frames = len(times)
@@ -1112,6 +2102,7 @@ def extract_calibration_brightness_baseline(
     f1s = []
     f2s = []
     f3s = []
+    delta_fs = []
     clipped_frames = 0
     active_frames = 0
 
@@ -1174,6 +2165,12 @@ def extract_calibration_brightness_baseline(
                 frame, pitch, sr, fmin_hz=fmin_hz, fmax_hz=fmax_hz
             )
             weights.append(weight_db if weight_db is not None else np.nan)
+            frame_df = (
+                compute_delta_f(f1, f2, f3)
+                if track_data["valid"][i]
+                else None
+            )
+            delta_fs.append(frame_df if frame_df is not None else np.nan)
             if capture_formants and track_data["valid"][i]:
                 f1s.append(f1 if f1 is not None else np.nan)
                 f2s.append(f2 if f2 is not None else np.nan)
@@ -1187,6 +2184,7 @@ def extract_calibration_brightness_baseline(
                 h1_h2_stars.append(np.nan)
         else:
             weights.append(np.nan)
+            delta_fs.append(np.nan)
             f1s.append(np.nan)
             f2s.append(np.nan)
             f3s.append(np.nan)
@@ -1293,6 +2291,9 @@ def extract_calibration_brightness_baseline(
     f1_med = _median_at(f1s, selected_indices) if capture_formants else None
     f2_med = _median_at(f2s, selected_indices) if capture_formants else None
     f3_med = _median_at(f3s, selected_indices) if capture_formants else None
+    delta_f_med = _median_at(delta_fs, selected_indices)
+    if delta_f_med is None and capture_formants:
+        delta_f_med = compute_delta_f(f1_med, f2_med, f3_med)
 
     quality_scores = [voiced_results[idx]["quality"] for idx in selected_indices]
     median_quality = float(np.median(quality_scores)) if quality_scores else 0.0
@@ -1324,6 +2325,7 @@ def extract_calibration_brightness_baseline(
         "f1": round(f1_med, 1) if f1_med is not None else None,
         "f2": round(f2_med, 1) if f2_med is not None else None,
         "f3": round(f3_med, 1) if f3_med is not None else None,
+        "delta_f": round(delta_f_med, 1) if delta_f_med is not None else None,
         "brightness_voiced_median_hz": round(voiced_median, 1) if voiced_median is not None else None,
         "brightness_voiced_mean_hz": round(voiced_mean, 1) if voiced_mean is not None else None,
         "brightness_voiced_mad_hz": round(voiced_mad, 1) if voiced_mad is not None else None,
@@ -1348,6 +2350,7 @@ def extract_calibration_brightness_baseline(
         "warnings": warnings,
         "device_metadata": dev_meta,
         "processing_config": proc_cfg,
+        "formant_ceiling_hz": round(float(effective_ceiling), 1),
         "calibrated_at": datetime.now(timezone.utc).isoformat(),
     }
 
@@ -1452,6 +2455,34 @@ def compute_breathiness_metrics(window, pitch_hz, sample_rate):
     return float(hnr_db), loudness_dbfs
 
 
+def _extract_formant_profile_at_time(formant, t_probe):
+    """Extract bounded (f1, b1, f2, b2, f3, b3) from a Praat Formant object at t_probe."""
+    limits = ((150, 1200), (500, 3200), (1500, 4000))
+    profile = []
+    for index, (minimum, maximum) in enumerate(limits, start=1):
+        frequency = formant.get_value_at_time(index, t_probe)
+        frequency = (
+            float(frequency)
+            if frequency is not None
+            and np.isfinite(frequency)
+            and minimum <= frequency <= maximum
+            else np.nan
+        )
+        try:
+            bandwidth = formant.get_bandwidth_at_time(index, t_probe)
+        except Exception:
+            bandwidth = None
+        bandwidth = (
+            float(bandwidth)
+            if bandwidth is not None
+            and np.isfinite(bandwidth)
+            and 0 < bandwidth <= 1000
+            else np.nan
+        )
+        profile.extend((frequency, bandwidth))
+    return tuple(profile)
+
+
 def compute_formant_profile(
     window, sample_rate, formant_ceiling=5500.0, time_step=0.02,
     max_number_of_formants=5, window_length=0.025, pre_emphasis_from=50.0,
@@ -1475,33 +2506,198 @@ def compute_formant_profile(
             window_length=float(window_length),
             pre_emphasis_from=float(pre_emphasis_from),
         )
-        t_mid = snd.duration / 2.0
-        limits = ((150, 1200), (500, 3200), (1500, 4000))
-        profile = []
-        for index, (minimum, maximum) in enumerate(limits, start=1):
-            frequency = formant.get_value_at_time(index, t_mid)
-            frequency = (
-                float(frequency)
-                if frequency is not None
-                and np.isfinite(frequency)
-                and minimum <= frequency <= maximum
-                else np.nan
-            )
-            try:
-                bandwidth = formant.get_bandwidth_at_time(index, t_mid)
-            except Exception:
-                bandwidth = None
-            bandwidth = (
-                float(bandwidth)
-                if bandwidth is not None
-                and np.isfinite(bandwidth)
-                and 0 < bandwidth <= 1000
-                else np.nan
-            )
-            profile.extend((frequency, bandwidth))
-        return tuple(profile)
+        return _extract_formant_profile_at_time(formant, snd.duration / 2.0)
     except Exception:
         return missing
+
+
+def _select_best_live_formant_profile(
+    formant,
+    duration,
+    periodicity=None,
+    rms_dbfs=None,
+):
+    """Select the highest-reliability Praat Formant frame from an existing Formant object."""
+    missing = (np.nan, np.nan, np.nan, np.nan, np.nan, np.nan)
+    if formant is None or getattr(formant, "n_frames", 0) <= 0:
+        return missing
+    if formant.n_frames <= 1:
+        return _extract_formant_profile_at_time(formant, float(duration) / 2.0)
+
+    best_profile = missing
+    best_score = -1.0
+    for frame_idx in range(1, formant.n_frames + 1):
+        t_probe = formant.get_time_from_frame_number(frame_idx)
+        prof = _extract_formant_profile_at_time(formant, t_probe)
+        qualities, _ = formant_reliability_by_formant(
+            prof, periodicity=periodicity, rms_dbfs=rms_dbfs
+        )
+        score = qualities["f1"] + qualities["f2"] + 0.5 * qualities["f3"]
+        if score >= best_score:
+            best_score = score
+            best_profile = prof
+    return best_profile
+
+
+def compute_live_formant_profile(
+    window,
+    sample_rate,
+    formant_ceiling=5500.0,
+    time_step=0.01,
+    max_number_of_formants=5,
+    window_length=0.025,
+    pre_emphasis_from=50.0,
+    periodicity=None,
+    rms_dbfs=None,
+):
+    """Select the highest-reliability Praat Burg formant frame across a live window."""
+    missing = (np.nan, np.nan, np.nan, np.nan, np.nan, np.nan)
+    if (
+        not HAS_PARSELMOUTH
+        or sample_rate <= 0
+        or window_length <= 0
+        or len(window) < max(3, int(np.ceil(float(window_length) * sample_rate)))
+    ):
+        return missing
+
+    try:
+        snd = parselmouth.Sound(
+            np.asarray(window, dtype=np.float64), sampling_frequency=sample_rate
+        )
+        formant = snd.to_formant_burg(
+            time_step=min(float(time_step), 0.01),
+            max_number_of_formants=float(max_number_of_formants),
+            maximum_formant=float(formant_ceiling),
+            window_length=float(window_length),
+            pre_emphasis_from=float(pre_emphasis_from),
+        )
+        return _select_best_live_formant_profile(
+            formant, snd.duration, periodicity=periodicity, rms_dbfs=rms_dbfs
+        )
+    except Exception:
+        return missing
+
+
+def extract_live_praat_features(
+    window,
+    sample_rate,
+    pitch_min=65.0,
+    pitch_max=450.0,
+    formant_ceiling=5500.0,
+    time_step=0.01,
+    max_number_of_formants=5,
+    window_length=0.025,
+    pre_emphasis_from=50.0,
+    extract_pitch=True,
+    extract_hnr=True,
+    extract_formants=True,
+    periodicity=None,
+    rms_dbfs=None,
+    fallback_pitch_hz=None,
+):
+    """Extract live pitch, HNR, and Burg formants from a single parselmouth.Sound object."""
+    missing = (np.nan, np.nan, np.nan, np.nan, np.nan, np.nan)
+    samples = np.asarray(window, dtype=np.float64).reshape(-1)
+    if samples.size and np.max(np.abs(samples)) > 1.5:
+        samples = samples / 32768.0
+
+    rms = float(np.sqrt(np.mean(samples ** 2))) if samples.size else 0.0
+    eff_dbfs = (
+        float(rms_dbfs)
+        if rms_dbfs is not None and np.isfinite(rms_dbfs)
+        else float(20.0 * np.log10(max(rms, 1e-6)))
+    )
+    eff_periodicity = _finite_or_none(periodicity)
+    praat_pitch_hz = None
+    hnr_db = None
+    formant_profile = missing
+
+    min_samples = (
+        max(3, int(np.ceil(float(window_length) * sample_rate)))
+        if sample_rate > 0 and window_length > 0
+        else 0
+    )
+    if (
+        HAS_PARSELMOUTH
+        and sample_rate > 0
+        and window_length > 0
+        and samples.size >= min_samples
+        and np.all(np.isfinite(samples))
+    ):
+        step = min(float(time_step), 0.01)
+        try:
+            snd = parselmouth.Sound(samples, sampling_frequency=float(sample_rate))
+        except Exception:
+            snd = None
+
+        if snd is not None:
+            if extract_pitch:
+                try:
+                    p_obj = snd.to_pitch_ac(
+                        time_step=step,
+                        pitch_floor=max(40.0, float(pitch_min)),
+                        pitch_ceiling=max(float(pitch_min) + 10.0, float(pitch_max)),
+                    )
+                    freqs = p_obj.selected_array["frequency"]
+                    valid_f = freqs[np.isfinite(freqs) & (freqs > 0.0)]
+                    if valid_f.size > 0:
+                        praat_pitch_hz = float(np.median(valid_f))
+                except Exception:
+                    praat_pitch_hz = None
+
+            if extract_hnr:
+                try:
+                    harm = snd.to_harmonicity_cc(
+                        time_step=step,
+                        minimum_pitch=max(40.0, float(pitch_min)),
+                    )
+                    h_vals = harm.values[0]
+                    valid_h = h_vals[np.isfinite(h_vals) & (h_vals > -100.0)]
+                    if valid_h.size > 0:
+                        hnr_db = float(np.median(valid_h))
+                except Exception:
+                    hnr_db = None
+
+            if hnr_db is None:
+                pitch_for_ac = praat_pitch_hz if praat_pitch_hz is not None else _finite_or_none(fallback_pitch_hz)
+                if pitch_for_ac is not None and pitch_for_ac > 0.0:
+                    hnr_db, _ = compute_breathiness_metrics(samples, pitch_for_ac, sample_rate)
+
+            if eff_periodicity is None and hnr_db is not None:
+                eff_periodicity = periodicity_from_hnr(hnr_db)
+
+            if extract_formants:
+                try:
+                    formant = snd.to_formant_burg(
+                        time_step=step,
+                        max_number_of_formants=float(max_number_of_formants),
+                        maximum_formant=float(formant_ceiling),
+                        window_length=float(window_length),
+                        pre_emphasis_from=float(pre_emphasis_from),
+                    )
+                    formant_profile = _select_best_live_formant_profile(
+                        formant,
+                        snd.duration,
+                        periodicity=eff_periodicity,
+                        rms_dbfs=eff_dbfs,
+                    )
+                except Exception:
+                    formant_profile = missing
+
+    if hnr_db is None:
+        pitch_for_ac = praat_pitch_hz if praat_pitch_hz is not None else _finite_or_none(fallback_pitch_hz)
+        if pitch_for_ac is not None and pitch_for_ac > 0.0:
+            hnr_db, _ = compute_breathiness_metrics(samples, pitch_for_ac, sample_rate)
+            if eff_periodicity is None and hnr_db is not None:
+                eff_periodicity = periodicity_from_hnr(hnr_db)
+
+    return {
+        "formant_profile": formant_profile,
+        "hnr_db": hnr_db,
+        "periodicity": eff_periodicity,
+        "pitch_hz": praat_pitch_hz,
+        "loudness_dbfs": eff_dbfs,
+    }
 
 
 def compute_formants(window, sample_rate, formant_ceiling=5500.0):
@@ -1700,7 +2896,7 @@ def _mask_regions(mask, times, hop_seconds, min_duration_s, merge_gap_s=0.04):
 
 
 def analyze_speech(samples, sample_rate, baselines=None, pitch_min=65.0,
-                   pitch_max=800.0, formant_ceiling=5500.0,
+                   pitch_max=450.0, formant_ceiling=5500.0,
                    frame_length=2048, hop_length=512, smoothing_frames=3,
                    minimum_formant_reliability=0.35, speech_rms_threshold=0.012,
                    formant_time_step=0.02, formant_window_length=0.025,
@@ -1744,9 +2940,20 @@ def analyze_speech(samples, sample_rate, baselines=None, pitch_min=65.0,
     rms = librosa.feature.rms(
         y=signal, frame_length=frame_length, hop_length=hop_length, center=False
     )[0]
+    pitch_frame_len = max(
+        int(frame_length),
+        recommended_pitch_window_length(sample_rate, pitch_min),
+    )
+    if pitch_frame_len > frame_length:
+        pad_left = (pitch_frame_len - frame_length) // 2
+        pad_right = (pitch_frame_len - frame_length) - pad_left
+        pad_mode = "reflect" if signal.size > max(pad_left, pad_right) else "edge"
+        pitch_signal = np.pad(signal, (pad_left, pad_right), mode=pad_mode)
+    else:
+        pitch_signal = signal
     pitches = librosa.yin(
-        signal, fmin=float(pitch_min), fmax=float(pitch_max), sr=sample_rate,
-        frame_length=frame_length, hop_length=hop_length, center=False,
+        pitch_signal, fmin=float(pitch_min), fmax=float(pitch_max), sr=sample_rate,
+        frame_length=pitch_frame_len, hop_length=hop_length, center=False,
     )
     count = min(len(rms), len(pitches))
     rms = np.asarray(rms[:count], dtype=np.float64)
@@ -1757,9 +2964,9 @@ def analyze_speech(samples, sample_rate, baselines=None, pitch_min=65.0,
     pitch_rejection_reasons = [None] * count
     for index in range(count):
         start = index * hop_length
-        frame = signal[start:start + frame_length]
+        pitch_frame = pitch_signal[start:start + pitch_frame_len]
         refined, diagnostics = refine_pitch_candidate(
-            frame, pitches[index], sample_rate, (pitch_min, pitch_max)
+            pitch_frame, pitches[index], sample_rate, (pitch_min, pitch_max)
         )
         pitches[index] = np.nan if refined is None else refined
         pitch_harmonic_scores[index] = diagnostics["score_db"]
@@ -1796,14 +3003,17 @@ def analyze_speech(samples, sample_rate, baselines=None, pitch_min=65.0,
         if not pitch_candidates[index]:
             continue
         start = index * hop_length
-        frame = signal[start:start + frame_length]
+        pitch_frame = pitch_signal[start:start + pitch_frame_len]
         hnr_values[index], _ = compute_breathiness_metrics(
-            frame, float(pitches[index]), sample_rate
+            pitch_frame, float(pitches[index]), sample_rate
         )
     voiced = np.asarray([
         bool(candidate and hnr is not None and hnr >= minimum_voicing_hnr_db)
         for candidate, hnr in zip(pitch_candidates, hnr_values)
     ], dtype=bool)
+    filtered_pitches = filter_pitch_outliers(np.where(voiced, pitches, np.nan))
+    pitches = filtered_pitches
+    voiced = voiced & np.isfinite(filtered_pitches)
     for index in range(count):
         if not voiced[index]:
             hnr_values[index] = None
@@ -2743,4 +3953,336 @@ def synthesize_pitch_pipe_chunk(
         max_fundamental_hz=max_f,
     )
     return wave, next_phase
+
+
+# ================= Incremental Live Spectrogram & Live DSP =================
+
+
+class IncrementalSpectrogramBuffer:
+    """Pre-allocated float32 STFT spectrogram ring buffer updated incrementally per chunk."""
+
+    def __init__(
+        self,
+        sample_rate,
+        display_seconds,
+        n_fft=2048,
+        hop_length=512,
+        max_freq=4000.0,
+        floor_db=-80.0,
+    ):
+        self.sample_rate = max(1, int(round(float(sample_rate))))
+        self.display_seconds = max(0.5, float(display_seconds))
+        self.n_fft = max(64, int(n_fft))
+        self.hop_length = max(1, min(self.n_fft - 1, int(hop_length)))
+        self.max_freq = max(100.0, float(max_freq))
+        self.floor_db = float(floor_db)
+
+        self.n_freq_bins = min(
+            self.n_fft // 2 + 1,
+            max(2, int(self.max_freq / (self.sample_rate / float(self.n_fft))) + 1),
+        )
+        self.n_time_cols = max(
+            1,
+            int(round(self.display_seconds * self.sample_rate / float(self.hop_length))),
+        )
+        self.buffer = np.full(
+            (self.n_freq_bins, self.n_time_cols), self.floor_db, dtype=np.float32
+        )
+        self._window = np.hanning(self.n_fft).astype(np.float32)
+        self._inv_scale = np.float32(1.0 / (self.n_fft * 0.5))
+        self._tail = np.zeros(0, dtype=np.float32)
+
+    def reset(self):
+        self.buffer.fill(self.floor_db)
+        self._tail = np.zeros(0, dtype=np.float32)
+
+    def reconfigure(
+        self,
+        sample_rate=None,
+        display_seconds=None,
+        n_fft=None,
+        hop_length=None,
+        max_freq=None,
+    ):
+        sr = self.sample_rate if sample_rate is None else max(1, int(round(float(sample_rate))))
+        disp = self.display_seconds if display_seconds is None else max(0.5, float(display_seconds))
+        nfft = self.n_fft if n_fft is None else max(64, int(n_fft))
+        hop = self.hop_length if hop_length is None else max(1, min(nfft - 1, int(hop_length)))
+        mfreq = self.max_freq if max_freq is None else max(100.0, float(max_freq))
+
+        if (
+            sr == self.sample_rate
+            and disp == self.display_seconds
+            and nfft == self.n_fft
+            and hop == self.hop_length
+            and mfreq == self.max_freq
+        ):
+            return False
+
+        only_disp_changed = (
+            sr == self.sample_rate
+            and nfft == self.n_fft
+            and hop == self.hop_length
+            and mfreq == self.max_freq
+        )
+        old_buf = self.buffer
+        old_tail = self._tail
+        self.__init__(
+            sr,
+            disp,
+            n_fft=nfft,
+            hop_length=hop,
+            max_freq=mfreq,
+            floor_db=self.floor_db,
+        )
+        if only_disp_changed and old_buf.shape[0] == self.n_freq_bins:
+            copy_cols = min(old_buf.shape[1], self.n_time_cols)
+            if copy_cols > 0:
+                self.buffer[:, -copy_cols:] = old_buf[:, -copy_cols:]
+            self._tail = old_tail
+        return True
+
+    def append_audio(self, samples):
+        """Compute FFT only for newly arrived audio and shift ring buffer in-place."""
+        if samples is None:
+            return 0
+        arr = np.asarray(samples).reshape(-1)
+        if arr.size == 0:
+            return 0
+        if np.issubdtype(arr.dtype, np.integer):
+            chunk = arr.astype(np.float32) * np.float32(1.0 / 32768.0)
+        else:
+            chunk = np.asarray(arr, dtype=np.float32)
+
+        if self._tail.size > 0:
+            combined = np.concatenate((self._tail, chunk))
+        else:
+            combined = chunk
+
+        if combined.size < self.n_fft:
+            self._tail = combined.copy()
+            return 0
+
+        k = 1 + (combined.size - self.n_fft) // self.hop_length
+        frames = np.lib.stride_tricks.sliding_window_view(combined, self.n_fft)[
+            :: self.hop_length
+        ][:k]
+        windowed = frames * self._window
+        spec = np.fft.rfft(windowed, axis=1)[:, : self.n_freq_bins]
+        mag = np.abs(spec) * self._inv_scale
+        cols_db = (20.0 * np.log10(np.maximum(mag, 1e-6))).astype(np.float32).T
+
+        if k >= self.n_time_cols:
+            self.buffer[:, :] = cols_db[:, -self.n_time_cols :]
+        else:
+            self.buffer[:, :-k] = self.buffer[:, k:]
+            self.buffer[:, -k:] = cols_db
+
+        consumed = k * self.hop_length
+        self._tail = combined[consumed:].copy()
+        return int(k)
+
+
+def _compute_live_voice_spectrum_metrics(window, pitch_hz, sample_rate):
+    """Compute (weight_db, h1_h2_db, cpp_db) for a voiced frame without recomputing brightness."""
+    arr = np.asarray(window, dtype=np.float64).reshape(-1)
+    if arr.size < 64 or sample_rate <= 0 or not np.all(np.isfinite(arr)):
+        return None, None, None
+
+    x_dc = arr - float(np.mean(arr))
+    zcr = float(np.mean(np.abs(np.diff(np.signbit(x_dc))))) if x_dc.size > 1 else 0.0
+    if zcr > 0.20:
+        return None, None, None
+
+    spectrum = np.abs(np.fft.rfft(x_dc * np.hanning(len(x_dc))))
+    freqs = np.fft.rfftfreq(len(x_dc), d=1.0 / sample_rate)
+    cpp_db = compute_cpp(spectrum, sample_rate)
+
+    weight_db = None
+    h1_h2_db = None
+    pitch_val = _finite_or_none(pitch_hz)
+    if pitch_val is not None and pitch_val > 0.0:
+        h1_mask = (freqs >= pitch_val * 0.85) & (freqs <= pitch_val * 1.15)
+        h2_mask = (freqs >= pitch_val * 1.8) & (freqs <= pitch_val * 2.2)
+        upper_low = max(pitch_val * 1.8, 300.0)
+        upper_mask = (freqs >= upper_low) & (freqs <= 2500.0)
+
+        if np.any(h1_mask):
+            h1_amp = float(np.max(spectrum[h1_mask]))
+            if h1_amp > 1e-6:
+                if np.any(upper_mask):
+                    upper_amp = float(np.sqrt(np.mean(spectrum[upper_mask] ** 2)))
+                    if upper_amp > 1e-6:
+                        weight_db = float(20.0 * np.log10(upper_amp / h1_amp))
+                if np.any(h2_mask):
+                    h2_amp = float(np.max(spectrum[h2_mask]))
+                    if h2_amp > 1e-6:
+                        h1_h2_db = float(20.0 * np.log10(h1_amp / h2_amp))
+    return weight_db, h1_h2_db, cpp_db
+
+
+def analyze_live_frame(audio_window, config):
+    """Run stateless single-frame live DSP (pitch, HNR, brightness, formants) off the UI thread."""
+    sr = int(config.get("sample_rate", 44100))
+    frame_len = max(
+        512,
+        int(round(sr * float(config.get("analysis_frame_ms", 46)) / 1000.0)),
+    )
+    arr = np.asarray(audio_window).reshape(-1)
+    if arr.size < frame_len:
+        return {"status": "short"}
+
+    p_min = float(config.get("pitch_min", 65.0))
+    p_max = float(config.get("pitch_max", 450.0))
+    noise_gate = max(float(config.get("noise_gate_rms", 0.012)), 1e-4)
+
+    if np.issubdtype(arr.dtype, np.integer):
+        scale = np.float32(1.0 / 32768.0)
+        b_window = arr[-frame_len:].astype(np.float32) * scale
+        pitch_win_len = recommended_pitch_window_length(sr, p_min)
+        yin_len = min(arr.size, max(frame_len, pitch_win_len))
+        window = arr[-yin_len:].astype(np.float32) * scale
+    else:
+        b_window = np.asarray(arr[-frame_len:], dtype=np.float32)
+        pitch_win_len = recommended_pitch_window_length(sr, p_min)
+        yin_len = min(arr.size, max(frame_len, pitch_win_len))
+        window = np.asarray(arr[-yin_len:], dtype=np.float32)
+
+    rms = float(np.sqrt(np.mean(b_window ** 2)))
+    loudness_dbfs = float(20.0 * np.log10(max(rms, 1e-6)))
+    if rms < noise_gate:
+        return {
+            "status": "silence",
+            "rms": rms,
+            "loudness_dbfs": loudness_dbfs,
+        }
+
+    fmin_hz = float(config.get("brightness_min_hz", DEFAULT_BRIGHTNESS_MIN_HZ))
+    fmax_hz = float(config.get("brightness_max_hz", DEFAULT_BRIGHTNESS_MAX_HZ))
+    b_mode = str(config.get("brightness_mode", BRIGHTNESS_MODE_VOICED))
+    min_pq = float(config.get("minimum_pitch_reliability", 0.35))
+    min_fq = float(config.get("minimum_formant_reliability", 0.35))
+
+    praat_res = None
+    if window.size >= 2048 and HAS_PARSELMOUTH:
+        praat_res = extract_live_praat_features(
+            window,
+            sr,
+            pitch_min=p_min,
+            pitch_max=p_max,
+            formant_ceiling=float(config.get("formant_ceiling", 5500.0)),
+            time_step=float(config.get("formant_time_step_ms", 20)) / 1000.0,
+            max_number_of_formants=float(config.get("formant_count", 5)),
+            window_length=float(config.get("formant_window_ms", 25)) / 1000.0,
+            pre_emphasis_from=float(config.get("formant_pre_emphasis_hz", 50)),
+            extract_pitch=True,
+            extract_hnr=True,
+            extract_formants=True,
+            rms_dbfs=loudness_dbfs,
+        )
+
+    cand_pitch = None
+    hnr_db = praat_res["hnr_db"] if praat_res is not None else None
+    periodicity = praat_res["periodicity"] if praat_res is not None else None
+    pitch_quality = None
+    weight_db = None
+    h1_h2_db = None
+    cpp_db = None
+
+    if window.size >= 2048:
+        raw_pitch = praat_res["pitch_hz"] if praat_res is not None else None
+        if raw_pitch is None:
+            raw_pitch = estimate_pitch_yin(window, sr, p_min, p_max)
+        cand_pitch, _ = refine_pitch_candidate(window, raw_pitch, sr, (p_min, p_max))
+        if cand_pitch is not None:
+            if hnr_db is None:
+                hnr_db, loudness_dbfs = compute_breathiness_metrics(window, cand_pitch, sr)
+            else:
+                win_rms = float(np.sqrt(np.mean(window ** 2)))
+                loudness_dbfs = float(20.0 * np.log10(max(win_rms, 1e-6)))
+            periodicity = periodicity_from_hnr(hnr_db)
+            pitch_quality, _ = pitch_reliability(
+                cand_pitch,
+                periodicity=periodicity,
+                rms_dbfs=loudness_dbfs,
+                pitch_range=(p_min, p_max),
+            )
+            weight_db, h1_h2_db, cpp_db = _compute_live_voice_spectrum_metrics(
+                b_window, cand_pitch, sr
+            )
+
+    plausible_voiced = bool(
+        cand_pitch is not None
+        and (pitch_quality is None or pitch_quality >= min_pq)
+        and (cpp_db is None or cpp_db >= 0.40)
+    )
+    b_res = compute_frame_brightness(
+        b_window,
+        sr,
+        fmin_hz=fmin_hz,
+        fmax_hz=fmax_hz,
+        noise_gate_rms=noise_gate,
+        pitch_hz=cand_pitch if plausible_voiced else None,
+        hnr_db=hnr_db,
+        voiced=plausible_voiced,
+        speech_active=True,
+        mode=b_mode,
+        formant_profile=None,
+    )
+
+    eff_periodicity = periodicity if periodicity is not None else b_res.get("periodicity")
+    voiced_for_formants = bool(
+        plausible_voiced
+        or (b_res["valid"] and eff_periodicity is not None and eff_periodicity >= 0.45)
+    )
+    missing_formants = (np.nan, np.nan, np.nan, np.nan, np.nan, np.nan)
+    formant_profile = missing_formants
+    f1 = f2 = f3 = np.nan
+    per_formant_quality = {"f1": 0.0, "f2": 0.0, "f3": 0.0}
+    corrected_h1_h2_db = None
+
+    if voiced_for_formants and praat_res is not None:
+        formant_profile = praat_res["formant_profile"]
+        f1, f2, f3 = formant_profile[0], formant_profile[2], formant_profile[4]
+        per_formant_quality, _ = formant_reliability_by_formant(
+            formant_profile,
+            periodicity=eff_periodicity,
+            rms_dbfs=loudness_dbfs,
+        )
+        if per_formant_quality["f1"] < min_fq:
+            f1 = np.nan
+        if per_formant_quality["f2"] < min_fq:
+            f2 = np.nan
+        if per_formant_quality["f3"] < min_fq:
+            f3 = np.nan
+        if (
+            cand_pitch is not None
+            and per_formant_quality["f1"] >= min_fq
+            and per_formant_quality["f2"] >= min_fq
+        ):
+            corrected_h1_h2_db = compute_corrected_h1_h2(
+                b_window, cand_pitch, sr, formant_profile
+            )
+
+    return {
+        "status": "ok",
+        "rms": rms,
+        "loudness_dbfs": loudness_dbfs,
+        "cand_pitch": cand_pitch,
+        "pitch_quality": pitch_quality,
+        "hnr_db": hnr_db,
+        "periodicity": periodicity,
+        "weight_db": weight_db,
+        "h1_h2_db": h1_h2_db,
+        "cpp_db": cpp_db,
+        "corrected_h1_h2_db": corrected_h1_h2_db,
+        "b_res": b_res,
+        "formant_profile": formant_profile,
+        "f1": f1,
+        "f2": f2,
+        "f3": f3,
+        "per_formant_quality": per_formant_quality,
+        "voiced_for_formants": voiced_for_formants,
+    }
+
 

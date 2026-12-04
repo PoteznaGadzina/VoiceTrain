@@ -18,8 +18,9 @@ ASSETS_DIR = os.path.join(ROOT_DIR, "assets")
 DIST_DIR = os.path.join(ROOT_DIR, "dist")
 
 REQUIREMENTS_CHROMEBOOK = """# Core VoiceTrain dependencies on ChromeOS Crostini (Debian)
-# PyQt5, PyAudio, NumPy, SciPy, Matplotlib, SoundFile come from apt packages.
+# PyQt5, PyAudio, NumPy, SciPy, Matplotlib, SoundFile, PyQtGraph come from apt packages.
 librosa>=0.10.0
+pyqtgraph>=0.13.0
 praat-parselmouth>=0.4.3
 """
 
@@ -29,7 +30,7 @@ Section: sound
 Priority: optional
 Architecture: all
 Maintainer: VoiceTrain Developers <voicetrain@localhost>
-Depends: python3 (>= 3.9), python3-venv, python3-pip, python3-pyqt5, python3-numpy, python3-scipy, python3-matplotlib, python3-pyaudio, python3-soundfile, libportaudio2, libsndfile1, libasound2-plugins, libgl1, libxkbcommon-x11-0, libxcb-xinerama0, ca-certificates
+Depends: python3 (>= 3.9), python3-venv, python3-pip, python3-pyqt5, python3-pyqtgraph, python3-numpy, python3-scipy, python3-matplotlib, python3-pyaudio, python3-soundfile, libportaudio2, libsndfile1, libasound2-plugins, libgl1, libxkbcommon-x11-0, libxcb-xinerama0, ca-certificates
 Recommends: pulseaudio-utils, pavucontrol
 Description: Real-time acoustic voice training and feedback studio
  VoiceTrain provides real-time pitch, formant, brightness, and voice quality
@@ -50,10 +51,10 @@ if [ "$1" = "configure" ] || [ "$1" = "triggered" ]; then
         python3 -m venv --system-site-packages "$VENV_DIR"
     fi
 
-    if ! "$VENV_DIR/bin/python" -c "import librosa" >/dev/null 2>&1; then
-        echo "VoiceTrain: installing Python DSP package (librosa)..."
-        if ! "$VENV_DIR/bin/pip" install --no-cache-dir --disable-pip-version-check "librosa>=0.10.0"; then
-            echo "VoiceTrain: could not install librosa during apt configure (offline?). Will retry on first launch."
+    if ! "$VENV_DIR/bin/python" -c "import librosa, pyqtgraph" >/dev/null 2>&1; then
+        echo "VoiceTrain: installing Python DSP & plotting packages (librosa, pyqtgraph)..."
+        if ! "$VENV_DIR/bin/pip" install --no-cache-dir --disable-pip-version-check "librosa>=0.10.0" "pyqtgraph>=0.13.0"; then
+            echo "VoiceTrain: could not install librosa/pyqtgraph during apt configure (offline?). Will retry on first launch."
             touch "$MARKER"
         fi
     fi
@@ -111,9 +112,9 @@ if command -v pulseaudio >/dev/null 2>&1; then
 fi
 
 PYTHON_BIN=""
-if [ -x "$SYS_VENV/bin/python" ] && "$SYS_VENV/bin/python" -c "import librosa" >/dev/null 2>&1; then
+if [ -x "$SYS_VENV/bin/python" ] && "$SYS_VENV/bin/python" -c "import librosa, pyqtgraph" >/dev/null 2>&1; then
     PYTHON_BIN="$SYS_VENV/bin/python"
-elif [ -x "$USER_VENV/bin/python" ] && "$USER_VENV/bin/python" -c "import librosa" >/dev/null 2>&1; then
+elif [ -x "$USER_VENV/bin/python" ] && "$USER_VENV/bin/python" -c "import librosa, pyqtgraph" >/dev/null 2>&1; then
     PYTHON_BIN="$USER_VENV/bin/python"
 fi
 
@@ -123,7 +124,7 @@ if [ -z "$PYTHON_BIN" ]; then
     if [ ! -x "$USER_VENV/bin/python" ]; then
         python3 -m venv --system-site-packages "$USER_VENV"
     fi
-    "$USER_VENV/bin/pip" install --no-cache-dir --disable-pip-version-check "librosa>=0.10.0"
+    "$USER_VENV/bin/pip" install --no-cache-dir --disable-pip-version-check "librosa>=0.10.0" "pyqtgraph>=0.13.0"
     "$USER_VENV/bin/pip" install --no-cache-dir --disable-pip-version-check "praat-parselmouth>=0.4.3" >/dev/null 2>&1 || true
     PYTHON_BIN="$USER_VENV/bin/python"
 fi
@@ -162,7 +163,7 @@ if command -v apt-get >/dev/null 2>&1; then
     sudo apt-get update
     sudo apt-get install -y \\
         python3 python3-venv python3-pip \\
-        python3-pyqt5 python3-numpy python3-scipy python3-matplotlib \\
+        python3-pyqt5 python3-pyqtgraph python3-numpy python3-scipy python3-matplotlib \\
         python3-pyaudio python3-soundfile \\
         libportaudio2 libsndfile1 libasound2-plugins \\
         libgl1 libxkbcommon-x11-0 libxcb-xinerama0 pulseaudio-utils
@@ -178,7 +179,7 @@ chmod +x "$INSTALL_DIR/run-voicetrain.sh"
 if [ ! -d "$VENV_DIR" ]; then
     python3 -m venv --system-site-packages "$VENV_DIR"
 fi
-"$VENV_DIR/bin/pip" install --no-cache-dir --disable-pip-version-check "librosa>=0.10.0"
+"$VENV_DIR/bin/pip" install --no-cache-dir --disable-pip-version-check "librosa>=0.10.0" "pyqtgraph>=0.13.0"
 "$VENV_DIR/bin/pip" install --no-cache-dir --disable-pip-version-check "praat-parselmouth>=0.4.3" || true
 
 ln -sf "$INSTALL_DIR/run-voicetrain.sh" "$BIN_DIR/voicetrain"
